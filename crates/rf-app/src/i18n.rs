@@ -481,6 +481,7 @@ const ENTRIES: &[(&str, [&str; 4])] = &[
     ("对比 PDF 编译失败：{}（日志见 {}）", ["Comparison PDF failed to compile: {} (log: {})", "Falló la compilación del PDF comparativo: {} (registro: {})", "Échec de compilation du PDF comparatif : {} (journal : {})", "PDF сравнения не скомпилировался: {} (журнал: {})"]),
     ("找不到原稿所在目录 {}", ["Paper folder not found: {}", "No se encuentra la carpeta del artículo: {}", "Dossier de l'article introuvable : {}", "Папка статьи не найдена: {}"]),
     ("数据库：{}", ["Database: {}", "Base de datos: {}", "Base de données : {}", "База данных: {}"]),
+    ("刷新会话列表", ["Refresh session list", "Actualizar lista de sesiones", "Actualiser la liste des sessions", "Обновить список сессий"]),
 ];
 
 #[cfg(test)]

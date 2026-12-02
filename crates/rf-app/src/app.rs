@@ -183,7 +183,8 @@ impl PaperRf {
                         Button::new("refresh")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::Redo)
+                            .icon(Icon::new(Lucide::RefreshCw))
+                            .tooltip(t("刷新会话列表"))
                             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                     ),
             )
