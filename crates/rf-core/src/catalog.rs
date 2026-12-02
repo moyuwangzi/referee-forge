@@ -28,7 +28,7 @@ pub const AGENTS: &[AgentInfo] = &[
     AgentInfo { name: "Antigravity (agy)", binary: "agy", kind: Some(AgentKind::Antigravity) },
     AgentInfo { name: "GitHub Copilot CLI", binary: "copilot", kind: None },
     AgentInfo { name: "Cursor CLI", binary: "cursor-agent", kind: None },
-    AgentInfo { name: "OpenCode", binary: "opencode", kind: None },
+    AgentInfo { name: "OpenCode", binary: "opencode", kind: Some(AgentKind::OpenCode) },
     AgentInfo { name: "Qwen Code", binary: "qwen", kind: None },
     AgentInfo { name: "Kimi CLI", binary: "kimi", kind: None },
     AgentInfo { name: "pi", binary: "pi", kind: Some(AgentKind::Pi) },
@@ -62,6 +62,8 @@ pub fn efforts(kind: AgentKind) -> &'static [&'static str] {
             &["low", "medium", "high", "xhigh", "max"]
         }
         AgentKind::Pi => &["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+        // Reasoning variants are per model in OpenCode (`provider/model#variant`).
+        AgentKind::OpenCode => &[],
         AgentKind::Api => &["low", "medium", "high", "max"],
     }
 }
@@ -90,6 +92,14 @@ pub fn models(kind: AgentKind) -> Result<Vec<ModelChoice>, String> {
         AgentKind::Pi => {
             let out = run("pi", &["--list-models"])?;
             parse_pi_models(&out)
+        }
+        AgentKind::OpenCode => {
+            let out = run("opencode", &["models"])?;
+            out.lines()
+                .map(str::trim)
+                .filter(|l| l.contains('/') && !l.contains(' '))
+                .map(|l| ModelChoice::new(l, l))
+                .collect()
         }
         AgentKind::Api => vec![],
     };

@@ -28,7 +28,7 @@ enum Cmd {
         venue: String,
         #[arg(long, default_value = "")]
         field: String,
-        /// claude | agy | codex | pi | deepseek | anthropic-api
+        /// claude | agy | codex | pi | opencode | deepseek | anthropic-api
         #[arg(long, default_value = "claude")]
         reviewer: String,
         #[arg(long, default_value = "claude")]
@@ -88,9 +88,10 @@ fn agent(name: &str, model: Option<String>, effort: Option<String>) -> Result<Ag
         "agy" => AgentSpec::cli(AgentKind::Antigravity),
         "codex" => AgentSpec::cli(AgentKind::Codex),
         "pi" => AgentSpec::cli(AgentKind::Pi),
+        "opencode" => AgentSpec::cli(AgentKind::OpenCode),
         "deepseek" => AgentSpec { api: Some(ApiConfig::deepseek()), ..AgentSpec::cli(AgentKind::Api) },
         "anthropic-api" => AgentSpec { api: Some(ApiConfig::anthropic()), ..AgentSpec::cli(AgentKind::Api) },
-        other => bail!("unknown agent `{other}` (claude | agy | codex | pi | deepseek | anthropic-api)"),
+        other => bail!("unknown agent `{other}` (claude | agy | codex | pi | opencode | deepseek | anthropic-api)"),
     };
     if let Some(m) = model {
         match spec.api.as_mut() {

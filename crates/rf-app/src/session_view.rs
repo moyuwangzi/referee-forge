@@ -207,7 +207,9 @@ impl SessionView {
                 root.update(cx, |r, cx| r.refresh(cx));
             }
         }
-        if self.follow && self.tab == Tab::Timeline {
+        // Keep showing the newest output only while the view is at the bottom,
+        // so it doesn't yank the page away while you scroll or drag.
+        if self.follow && self.tab == Tab::Timeline && self.near_bottom() {
             self.scroll.scroll_to_bottom();
         }
         cx.notify();
@@ -747,13 +749,21 @@ impl SessionView {
                     })),
             );
         }
+        // The scrollbar sits on a fixed outer box; were it a child of the
+        // scrolling box it would move with the content and slide out of view
+        // while being dragged.
         div()
-            .id("timeline")
+            .relative()
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .id("timeline")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(col),
+            )
             .vertical_scrollbar(&self.scroll)
-            .child(col)
             .into_any_element()
     }
 
@@ -1409,6 +1419,13 @@ fn compact(n: u64) -> String {
 }
 
 impl SessionView {
+    /// The timeline is scrolled to (within ~60px of) its end.
+    fn near_bottom(&self) -> bool {
+        let max = self.scroll.max_offset().y;
+        let scrolled = -self.scroll.offset().y;
+        max - scrolled <= px(60.)
+    }
+
     /// Whether this session's engine is running (or waiting between rounds).
     pub fn is_running(&self) -> bool {
         self.handle.is_some()

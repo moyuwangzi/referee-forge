@@ -16,16 +16,20 @@ pub enum AgentKind {
     /// pi coding agent (`pi -p --mode json`), any provider pi supports.
     /// Has no permission system of its own, so it runs inside bubblewrap.
     Pi,
+    /// OpenCode (`opencode run --format json`), any provider OpenCode supports.
+    /// Doesn't ask before running commands, so it runs inside bubblewrap too.
+    OpenCode,
     /// Direct LLM API with a built-in tool loop (read/write files, run Python).
     Api,
 }
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 5] = [
+    pub const ALL: [AgentKind; 6] = [
         AgentKind::ClaudeCode,
         AgentKind::Antigravity,
         AgentKind::Codex,
         AgentKind::Pi,
+        AgentKind::OpenCode,
         AgentKind::Api,
     ];
 
@@ -35,6 +39,7 @@ impl AgentKind {
             AgentKind::Antigravity => "Antigravity (agy)",
             AgentKind::Codex => "Codex",
             AgentKind::Pi => "pi",
+            AgentKind::OpenCode => "OpenCode",
             AgentKind::Api => "API",
         }
     }
@@ -46,6 +51,7 @@ impl AgentKind {
             AgentKind::Antigravity => Some("agy"),
             AgentKind::Codex => Some("codex"),
             AgentKind::Pi => Some("pi"),
+            AgentKind::OpenCode => Some("opencode"),
             AgentKind::Api => None,
         }
     }

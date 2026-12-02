@@ -553,7 +553,7 @@ impl AgentPanel {
         let custom = Self::select_value(&self.model, cx) == CUSTOM;
         let kind = self.selected_kind(cx);
         let sandbox_note = match kind {
-            Some(AgentKind::Pi) if cfg!(target_os = "linux") => t("（未勾选时在 bwrap 沙箱中运行：只能写会话目录）"),
+            Some(AgentKind::Pi | AgentKind::OpenCode) if cfg!(target_os = "linux") => t("（未勾选时在 bwrap 沙箱中运行：只能写会话目录）"),
             _ => t("（跳过该 CLI 的所有权限确认，仅在可信环境中使用）"),
         };
         v_flex()

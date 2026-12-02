@@ -469,6 +469,98 @@ fn find_text(v: &Value) -> Option<String> {
     None
 }
 
+// ───────────────────────────── OpenCode ─────────────────────────────
+
+/// `opencode run --format json`: `step_start` / `tool_use` / `text` /
+/// `step_finish` (with cost and tokens) / `error` events.
+#[derive(Default)]
+pub struct OpenCodeParser {
+    last_text: String,
+    cost: f64,
+    input_tokens: u64,
+    output_tokens: u64,
+    fatal: Option<String>,
+}
+
+impl LineParser for OpenCodeParser {
+    fn feed(&mut self, line: &str) -> Vec<AgentEvent> {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return plain_line(line);
+        };
+        let mut out = vec![];
+        let part = v.get("part").unwrap_or(&Value::Null);
+        match str_of(&v, "type").unwrap_or("") {
+            "text" => {
+                let t = str_of(part, "text").unwrap_or("");
+                if !t.trim().is_empty() {
+                    self.last_text = t.to_string();
+                    out.push(ev(EventKind::Text, t));
+                }
+            }
+            "reasoning" => {
+                let t = str_of(part, "text").unwrap_or("");
+                if !t.trim().is_empty() {
+                    out.push(ev(EventKind::Thinking, t));
+                }
+            }
+            "tool_use" => {
+                let tool = str_of(part, "tool").unwrap_or("tool");
+                let state = part.get("state").unwrap_or(&Value::Null);
+                let input = state.get("input").cloned().unwrap_or(Value::Null);
+                out.push(ev(EventKind::Tool, summarize_input(tool, &input)));
+                let failed = str_of(state, "status") == Some("error");
+                let result = str_of(state, "output")
+                    .or_else(|| str_of(state, "error"))
+                    .unwrap_or("");
+                if !result.trim().is_empty() {
+                    let kind = if failed { EventKind::Error } else { EventKind::ToolResult };
+                    out.push(ev(kind, clip(result, 600)));
+                }
+            }
+            "step_finish" => {
+                self.cost += part.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
+                let t = part.get("tokens").unwrap_or(&Value::Null);
+                let n = |p: &str| t.pointer(p).and_then(Value::as_u64).unwrap_or(0);
+                self.input_tokens += n("/input") + n("/cache/read") + n("/cache/write");
+                self.output_tokens += n("/output") + n("/reasoning");
+                if str_of(part, "reason") == Some("stop") {
+                    out.push(ev(EventKind::Info, msg("完成 · ${}", &[&format!("{:.3}", self.cost)])));
+                }
+            }
+            "error" => {
+                let e = v.get("error").unwrap_or(&v);
+                let text = e
+                    .pointer("/data/message")
+                    .or_else(|| e.get("message"))
+                    .and_then(Value::as_str)
+                    .map(String::from)
+                    .unwrap_or_else(|| e.to_string());
+                self.fatal = Some(text.clone());
+                out.push(ev(EventKind::Error, text));
+            }
+            _ => {}
+        }
+        out
+    }
+
+    fn finish(&mut self) -> AgentOutcome {
+        AgentOutcome {
+            final_text: self.last_text.clone(),
+            cost_usd: (self.cost > 0.0).then_some(self.cost),
+            input_tokens: Some(self.input_tokens).filter(|n| *n > 0),
+            output_tokens: Some(self.output_tokens).filter(|n| *n > 0),
+        }
+    }
+
+    fn last_error(&self) -> Option<String> {
+        self.fatal.clone()
+    }
+    fn fatal_error(&self) -> Option<String> {
+        // An error with nothing said afterwards is fatal.
+        self.fatal.clone().filter(|_| self.last_text.is_empty())
+    }
+}
+
 // ───────────────────────────── pi ─────────────────────────────
 
 /// `pi -p --mode json`: session header, then agent/turn/message/tool events.
@@ -600,6 +692,31 @@ fn plain_line(line: &str) -> Vec<AgentEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opencode_stream() {
+        let mut p = OpenCodeParser::default();
+        let lines = [
+            r#"{"type":"step_start","part":{"type":"step-start"}}"#,
+            r#"{"type":"tool_use","part":{"type":"tool","tool":"shell","state":{"status":"completed","input":{"command":"cat note.txt"},"output":"hello data\n"}}}"#,
+            r#"{"type":"step_finish","part":{"type":"step-finish","reason":"tool-calls","cost":0.0018,"tokens":{"input":11803,"output":39,"reasoning":65,"cache":{"read":0,"write":0}}}}"#,
+            r#"{"type":"text","part":{"type":"text","text":"Wrote out.txt."}}"#,
+            r#"{"type":"step_finish","part":{"type":"step-finish","reason":"stop","cost":0.0002,"tokens":{"input":147,"output":23,"reasoning":0,"cache":{"read":11904,"write":0}}}}"#,
+        ];
+        let evs: Vec<AgentEvent> = lines.iter().flat_map(|l| p.feed(l)).collect();
+        assert!(evs.iter().any(|e| e.kind == EventKind::Tool && e.text == "shell: cat note.txt"));
+        assert!(evs.iter().any(|e| e.kind == EventKind::ToolResult && e.text == "hello data"));
+        assert!(p.fatal_error().is_none());
+        let o = p.finish();
+        assert_eq!(o.final_text, "Wrote out.txt.");
+        assert!((o.cost_usd.unwrap() - 0.002).abs() < 1e-9);
+        assert_eq!(o.input_tokens, Some(11803 + 147 + 11904));
+        assert_eq!(o.output_tokens, Some(39 + 65 + 23));
+
+        let mut p = OpenCodeParser::default();
+        p.feed(r#"{"type":"error","error":{"name":"APIError","data":{"message":"401 invalid key"}}}"#);
+        assert_eq!(p.fatal_error().as_deref(), Some("401 invalid key"));
+    }
 
     #[test]
     fn pi_stream() {

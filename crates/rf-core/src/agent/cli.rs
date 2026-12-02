@@ -1,7 +1,7 @@
 //! Drive locally installed coding-agent CLIs in headless mode.
 
 use crate::text::msg;
-use super::parse::{AgyParser, ClaudeParser, CodexParser, LineParser, PiParser};
+use super::parse::{AgyParser, ClaudeParser, CodexParser, LineParser, OpenCodeParser, PiParser};
 use super::{AgentEvent, AgentOutcome, AgentTask, CancelToken, EventKind, Sink};
 use crate::config::{AgentKind, AgentSpec, Permission};
 use anyhow::{anyhow, bail, Context, Result};
@@ -61,6 +61,7 @@ pub fn run(
         AgentKind::Codex => Box::new(CodexParser::default()),
         AgentKind::Antigravity => Box::new(AgyParser::default()),
         AgentKind::Pi => Box::new(PiParser::default()),
+        AgentKind::OpenCode => Box::new(OpenCodeParser::default()),
         AgentKind::Api => unreachable!(),
     };
 
@@ -179,11 +180,11 @@ fn sandbox_prefix(
     spec: &AgentSpec,
     task: &AgentTask,
 ) -> Result<Option<(std::path::PathBuf, Vec<String>)>> {
-    if spec.kind != AgentKind::Pi || spec.permission == Permission::FullAuto {
+    if !needs_sandbox(spec) || spec.permission == Permission::FullAuto {
         return Ok(None);
     }
     let bwrap = crate::platform::bwrap().ok_or_else(|| {
-        anyhow!("{}", pi_sandbox_missing())
+        anyhow!("{}", sandbox_missing(spec))
     })?;
     let p = |x: &std::path::Path| x.display().to_string();
     let s = |x: &str| x.to_string();
@@ -199,8 +200,22 @@ fn sandbox_prefix(
     for d in &task.read_dirs {
         a.extend([s("--ro-bind"), p(d), p(d)]);
     }
-    if let Some(dir) = pi_agent_dir().filter(|d| d.is_dir()) {
-        a.extend([s("--bind"), p(&dir), p(&dir)]);
+    // The agent's own config, credentials, caches and logs stay writable.
+    let own_dirs: Vec<std::path::PathBuf> = match spec.kind {
+        AgentKind::Pi => pi_agent_dir().into_iter().collect(),
+        AgentKind::OpenCode => {
+            let mut v: Vec<std::path::PathBuf> = [dirs::config_dir(), dirs::data_dir(), dirs::cache_dir(), dirs::state_dir()]
+                .into_iter()
+                .flatten()
+                .map(|d| d.join("opencode"))
+                .collect();
+            v.extend(dirs::home_dir().map(|h| h.join(".opencode")));
+            v
+        }
+        _ => vec![],
+    };
+    for dir in own_dirs.iter().filter(|d| d.is_dir()) {
+        a.extend([s("--bind"), p(dir), p(dir)]);
     }
     a.extend([s("--bind"), p(&task.workdir), p(&task.workdir)]);
     a.extend([s("--chdir"), p(&task.workdir), s("--")]);
@@ -257,21 +272,27 @@ mod shim_tests {
 }
 
 /// Why pi can't run sandboxed here.
-fn pi_sandbox_missing() -> String {
+fn sandbox_missing(spec: &AgentSpec) -> String {
+    let name = spec.kind.label();
     if cfg!(target_os = "linux") {
-        msg("pi 需要 bubblewrap（bwrap）沙箱：请安装 bubblewrap，或在权限中勾选「完全自动」", &[])
+        msg("{} 需要 bubblewrap（bwrap）沙箱：请安装 bubblewrap，或在权限中勾选「完全自动」", &[&name])
     } else {
-        msg("pi 的沙箱只支持 Linux：在这个系统上请在权限中勾选「完全自动」", &[])
+        msg("{} 的沙箱只支持 Linux：在这个系统上请在权限中勾选「完全自动」", &[&name])
     }
+}
+
+/// Agents that don't ask before running commands, so they are sandboxed.
+fn needs_sandbox(spec: &AgentSpec) -> bool {
+    matches!(spec.kind, AgentKind::Pi | AgentKind::OpenCode)
 }
 
 /// Problems that would stop `spec` from starting, found before a session runs.
 pub fn check(spec: &AgentSpec) -> Result<()> {
-    if spec.kind == AgentKind::Pi
+    if needs_sandbox(spec)
         && spec.permission == Permission::AllowList
         && crate::platform::bwrap().is_none()
     {
-        bail!("{}", pi_sandbox_missing());
+        bail!("{}", sandbox_missing(spec));
     }
     Ok(())
 }
@@ -392,6 +413,22 @@ pub fn build_args(spec: &AgentSpec, task: &AgentTask) -> Vec<String> {
             // pi has no built-in web tools; read_dirs are reachable by absolute path.
             a.extend(spec.extra_args.iter().cloned());
             a.extend([s("--"), task.prompt.clone()]);
+            return a;
+        }
+        AgentKind::OpenCode => {
+            a.extend([s("run"), s("--format"), s("json")]);
+            // A private server inside the sandbox instead of the shared
+            // background service; kept out of session lists unless asked.
+            a.push(s("--standalone"));
+            if !task.keep_history {
+                a.push(s("--archived"));
+            }
+            if let Some(m) = spec.model.as_ref().filter(|m| !m.is_empty()) {
+                a.extend([s("--model"), m.clone()]);
+            }
+            a.extend(spec.extra_args.iter().cloned());
+            // No system-prompt flag: role instructions go in the message.
+            a.extend([s("--"), merged_prompt(task)]);
             return a;
         }
         AgentKind::Api => {}
