@@ -593,7 +593,7 @@ mod tests {
         .unwrap();
         meta.latest_version = 1;
         let plan = plan_apply(&sess, &meta).unwrap();
-        let rels: Vec<_> = plan.changes.iter().map(|c| c.rel.to_string_lossy().into_owned()).collect();
+        let rels: Vec<_> = plan.changes.iter().map(|c| c.rel.to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(rels, ["analysis/check.py", "main.md"]);
         assert!(plan.changes.iter().all(|c| !c.conflict));
         let r = apply(&sess, &plan).unwrap();
