@@ -47,7 +47,8 @@ pub fn build_comparison(dir: &Path, meta: &SessionMeta) -> Result<PathBuf> {
         let new = fs::read_to_string(vn.join(&meta.main_file))?;
         fs::create_dir_all(&out)?;
         let markdown = !meta.main_file.ends_with(".txt");
-        let html = diff_html(&old, &new, markdown, &meta.config.title, last);
+        let base = file_url(&vn);
+        let html = diff_html(&old, &new, markdown, &meta.config.title, last, Some(&base));
         let path = out.join("diff.html");
         fs::write(&path, html)?;
         Ok(path)
@@ -124,7 +125,9 @@ fn latex_comparison(v0: &Path, vn: &Path, main: &str, out: &Path) -> Result<Path
 
 /// Word-level diff of two documents as a standalone HTML page. Markdown is
 /// rendered, with deletions struck through and insertions highlighted.
-pub fn diff_html(old: &str, new: &str, markdown: bool, title: &str, version: u32) -> String {
+/// `base` is the folder relative links and images resolve against (the
+/// final version), given as a `file://` URL.
+pub fn diff_html(old: &str, new: &str, markdown: bool, title: &str, version: u32, base: Option<&str>) -> String {
     let marked = mark_changes(old, new, markdown);
     let body = if markdown {
         let mut html = String::new();
@@ -133,22 +136,25 @@ pub fn diff_html(old: &str, new: &str, markdown: bool, title: &str, version: u32
             | pulldown_cmark::Options::ENABLE_STRIKETHROUGH
             | pulldown_cmark::Options::ENABLE_MATH;
         pulldown_cmark::html::push_html(&mut html, pulldown_cmark::Parser::new_ext(&marked, opts));
-        html
+        math_for_mathjax(&html)
     } else {
         format!("<div class=\"plain\">{marked}</div>")
     };
+    let base_tag = base.map(|b| format!("<base href=\"{b}\">")).unwrap_or_default();
     format!(
         r#"<!doctype html>
-<html><head><meta charset="utf-8"><title>{title} · v0 → v{version}</title>
-<script>window.MathJax={{tex:{{inlineMath:[['$','$'],['\\(','\\)']]}}}};</script>
+<html><head><meta charset="utf-8">{base_tag}<title>{title} · v0 → v{version}</title>
+<script>window.MathJax={{tex:{{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]}}}};</script>
 <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
 <style>
-body{{max-width:860px;margin:2rem auto;padding:0 1.5rem;font:16px/1.65 system-ui,sans-serif;color:#222}}
+body{{max-width:900px;margin:2rem auto;padding:0 1.5rem;font:16px/1.65 system-ui,sans-serif;color:#222}}
 header{{border-bottom:1px solid #ddd;margin-bottom:1.5rem;padding-bottom:.6rem;color:#666;font-size:14px}}
 del{{background:#fde8e8;color:#b42318;text-decoration:line-through}}
 ins{{background:#e3f6e8;color:#1a7f37;text-decoration:none;border-bottom:1px solid #1a7f37}}
-.plain{{white-space:pre-wrap}} table{{border-collapse:collapse}} td,th{{border:1px solid #ccc;padding:.3rem .6rem}}
-code,pre{{background:#f5f5f5}} img{{max-width:100%}}
+.plain{{white-space:pre-wrap}}
+table{{border-collapse:collapse;margin:1rem 0}} td,th{{border:1px solid #ccc;padding:.3rem .6rem}} th{{background:#f6f6f6}}
+code,pre{{background:#f5f5f5}} pre{{padding:.6rem;overflow-x:auto}} img{{max-width:100%}}
+.math-display{{display:block;overflow-x:auto}}
 </style></head><body>
 <header><b>{title}</b> — v0 → v{version} &nbsp; <del>deleted</del> <ins>inserted</ins></header>
 {body}
@@ -157,31 +163,96 @@ code,pre{{background:#f5f5f5}} img{{max-width:100%}}
     )
 }
 
+/// `file://` URL of a directory, with a trailing slash (for `<base href>`).
+pub fn file_url(dir: &Path) -> String {
+    let mut url = String::from("file://");
+    for b in dir.to_string_lossy().bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => url.push(b as char),
+            _ => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    if !url.ends_with('/') {
+        url.push('/');
+    }
+    url
+}
+
+/// pulldown-cmark renders `$…$` / `$$…$$` as `<span class="math …">` with the
+/// TeX inside; give MathJax its delimiters, and drop change marks that ended
+/// up inside a formula (deleted parts removed, inserted parts kept), so each
+/// formula shows the final version.
+fn math_for_mathjax(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<span class=\"math math-") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i..];
+        let Some(open_end) = after.find('>') else { break };
+        let Some(close) = after[open_end..].find("</span>") else { break };
+        let display = after[..open_end].contains("math-display");
+        let tex = clean_math(&after[open_end + 1..open_end + close]);
+        let (l, r) = if display { ("\\[", "\\]") } else { ("\\(", "\\)") };
+        out.push_str(&after[..=open_end]);
+        out.push_str(&format!("{l}{tex}{r}</span>"));
+        rest = &after[open_end + close + "</span>".len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Remove `<del>…</del>` and the `<ins>` wrappers (escaped, as they appear in
+/// math) from TeX source.
+fn clean_math(tex: &str) -> String {
+    let mut s = tex.to_string();
+    while let Some(a) = s.find("&lt;del&gt;") {
+        match s[a..].find("&lt;/del&gt;") {
+            Some(b) => s.replace_range(a..a + b + "&lt;/del&gt;".len(), ""),
+            None => s.replace_range(a..a + "&lt;del&gt;".len(), ""),
+        }
+    }
+    s.replace("&lt;ins&gt;", "").replace("&lt;/ins&gt;", "")
+}
+
 /// The new text with `<del>`/`<ins>` around changed words. Unchanged lines are
-/// kept verbatim so Markdown structure (headings, lists, tables) survives.
+/// kept verbatim; whole changed lines keep their Markdown block markers
+/// (headings, list items, quotes, table pipes) outside the tags.
 fn mark_changes(old: &str, new: &str, markdown: bool) -> String {
     use similar::{DiffTag, TextDiff};
     let esc = |s: &str| if markdown { s.to_string() } else { html_escape(s) };
     let lines = TextDiff::from_lines(old, new);
     let mut out = String::new();
     for op in lines.ops() {
-        let (o, n) = (op.old_range(), op.new_range());
-        let old_part: String = lines.old_slices()[o].concat();
-        let new_part: String = lines.new_slices()[n].concat();
+        let old_lines = &lines.old_slices()[op.old_range()];
+        let new_lines = &lines.new_slices()[op.new_range()];
+        let has_table = markdown && old_lines.iter().chain(new_lines.iter()).any(|l| is_table_row(l));
         match op.tag() {
-            DiffTag::Equal => out.push_str(&esc(&new_part)),
+            DiffTag::Equal => out.push_str(&esc(&new_lines.concat())),
+            // Whole lines, or anything touching a table: line by line.
+            DiffTag::Delete | DiffTag::Insert | DiffTag::Replace
+                if op.tag() != DiffTag::Replace || has_table =>
+            {
+                for l in old_lines {
+                    out.push_str(&mark_line("del", l, markdown));
+                }
+                for l in new_lines {
+                    out.push_str(&mark_line("ins", l, markdown));
+                }
+            }
             _ => {
-                let words = TextDiff::from_words(old_part.as_str(), new_part.as_str());
+                let (old_part, new_part) = (old_lines.concat(), new_lines.concat());
+                let (old_tok, new_tok) = (tokens(&old_part, markdown), tokens(&new_part, markdown));
+                let words = TextDiff::from_slices(&old_tok, &new_tok);
                 for wop in words.ops() {
                     let old_text: String = words.old_slices()[wop.old_range()].concat();
                     let new_text: String = words.new_slices()[wop.new_range()].concat();
                     match wop.tag() {
                         DiffTag::Equal => out.push_str(&esc(&new_text)),
-                        DiffTag::Delete => wrap(&mut out, "del", &html_escape(&old_text), false),
-                        DiffTag::Insert => wrap(&mut out, "ins", &esc(&new_text), true),
+                        DiffTag::Delete => wrap(&mut out, "del", &html_escape(&old_text), false, markdown),
+                        DiffTag::Insert => wrap(&mut out, "ins", &esc(&new_text), true, markdown),
                         DiffTag::Replace => {
-                            wrap(&mut out, "del", &html_escape(&old_text), false);
-                            wrap(&mut out, "ins", &esc(&new_text), true);
+                            wrap(&mut out, "del", &html_escape(&old_text), false, markdown);
+                            wrap(&mut out, "ins", &esc(&new_text), true, markdown);
                         }
                     }
                 }
@@ -191,10 +262,102 @@ fn mark_changes(old: &str, new: &str, markdown: bool) -> String {
     out
 }
 
+/// Words and whitespace runs; in Markdown a `$…$` / `$$…$$` formula is one
+/// token, so a change never splits it.
+fn tokens(text: &str, markdown: bool) -> Vec<&str> {
+    let mut out = vec![];
+    let b = text.as_bytes();
+    let (mut i, mut start) = (0, 0);
+    while i < b.len() {
+        if markdown && b[i] == b'$' {
+            let delim = if text[i..].starts_with("$$") { "$$" } else { "$" };
+            if let Some(end) = text[i + delim.len()..].find(delim) {
+                if start < i {
+                    out.push(&text[start..i]);
+                }
+                let stop = i + delim.len() + end + delim.len();
+                out.push(&text[i..stop]);
+                i = stop;
+                start = i;
+                continue;
+            }
+        }
+        // Split at whitespace / non-whitespace boundaries.
+        let ws = (b[i] as char).is_ascii_whitespace();
+        if i > start && ws != (b[i - 1] as char).is_ascii_whitespace() && b[i - 1] != b'$' {
+            out.push(&text[start..i]);
+            start = i;
+        }
+        i += 1;
+    }
+    if start < b.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+fn is_table_row(line: &str) -> bool {
+    line.trim_start().starts_with('|')
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with('|') && t.contains('-') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+}
+
+/// Length of a Markdown block marker at the start of `line`: indentation,
+/// `#…# `, `> `, `- `/`* `/`+ `, `1. `/`1) `.
+fn block_prefix_len(line: &str) -> usize {
+    let indent = line.len() - line.trim_start().len();
+    let rest = &line[indent..];
+    let hashes = rest.chars().take_while(|c| *c == '#').count();
+    if (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+        return indent + hashes + 1;
+    }
+    for m in ["> ", "- ", "* ", "+ "] {
+        if rest.starts_with(m) {
+            return indent + m.len();
+        }
+    }
+    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 0 && (rest[digits..].starts_with(". ") || rest[digits..].starts_with(") ")) {
+        return indent + digits + 2;
+    }
+    indent
+}
+
+/// One whole added / deleted line, marked without breaking its block.
+fn mark_line(tag: &str, line: &str, markdown: bool) -> String {
+    let (body, nl) = match line.strip_suffix('\n') {
+        Some(b) => (b, "\n"),
+        None => (line, ""),
+    };
+    let text = |s: &str| if tag == "del" || !markdown { html_escape(s) } else { s.to_string() };
+    if body.trim().is_empty() {
+        return line.to_string();
+    }
+    if markdown && is_table_separator(body) {
+        // Keep the separator of a new table; drop a deleted one.
+        return if tag == "ins" { line.to_string() } else { String::new() };
+    }
+    if markdown && is_table_row(body) {
+        let cells: Vec<String> = body
+            .split('|')
+            .map(|c| {
+                let t = c.trim();
+                if t.is_empty() { c.to_string() } else { format!(" <{tag}>{}</{tag}> ", text(t)) }
+            })
+            .collect();
+        return format!("{}{nl}", cells.join("|"));
+    }
+    let p = if markdown { block_prefix_len(body) } else { 0 };
+    format!("{}<{tag}>{}</{tag}>{nl}", &body[..p], text(body[p..].trim_end()))
+}
+
 /// Wrap a changed run in `<tag>`, one wrapper per line so Markdown block
-/// structure (paragraphs, list items) is kept. Leading/trailing whitespace
-/// stays outside the tags; line breaks of deleted text are dropped.
-fn wrap(out: &mut String, tag: &str, text: &str, keep_breaks: bool) {
+/// structure (paragraphs, list items) is kept. Whitespace and block markers at
+/// a line start stay outside the tags; line breaks of deleted text are dropped.
+fn wrap(out: &mut String, tag: &str, text: &str, keep_breaks: bool, markdown: bool) {
     let lines: Vec<&str> = text.split('\n').collect();
     for (i, line) in lines.iter().enumerate() {
         if i > 0 && keep_breaks {
@@ -202,14 +365,20 @@ fn wrap(out: &mut String, tag: &str, text: &str, keep_breaks: bool) {
         } else if i > 0 {
             out.push(' ');
         }
-        let core = line.trim();
-        if core.is_empty() {
+        if line.trim().is_empty() {
             continue;
         }
-        let lead = &line[..line.len() - line.trim_start().len()];
-        let trail = &line[line.trim_end().len()..];
+        let at_line_start = out.is_empty() || out.ends_with('\n');
+        let p = if markdown && at_line_start { block_prefix_len(line) } else { 0 };
+        let (prefix, rest) = line.split_at(p);
+        let core = rest.trim();
+        let lead = &rest[..rest.len() - rest.trim_start().len()];
+        let trail = &rest[rest.trim_end().len()..];
+        out.push_str(prefix);
         out.push_str(lead);
-        out.push_str(&format!("<{tag}>{core}</{tag}>"));
+        if !core.is_empty() {
+            out.push_str(&format!("<{tag}>{core}</{tag}>"));
+        }
         out.push_str(trail);
     }
 }
@@ -361,10 +530,33 @@ mod tests {
         assert!(runs.contains("<del>Sleep is widely believed.</del>"), "{runs}");
         assert!(m.contains("<ins>moderately</ins>"));
         assert!(m.starts_with("# Title\n"));
-        let html = diff_html(old, new, true, "T", 1);
+        let html = diff_html(old, new, true, "T", 1, None);
         assert!(html.contains("<h1>Title</h1>"));
         assert!(html.contains("<li>"));
         assert!(mark_changes("a < b", "a < c", false).contains("&lt;"));
+    }
+
+    #[test]
+    fn tables_math_and_images() {
+        let old = "| a | b |\n|---|---|\n| 1 | 2 |\n\nWe find $r = 0.71$ here.\n\n![fig](fig.png)\n";
+        let new = "| a | b |\n|---|---|\n| 1 | 3 |\n| 4 | 5 |\n\nWe find $r = 0.43$ here.\n\n![fig](fig.png)\n";
+        let html = diff_html(old, new, true, "T", 1, Some("file:///tmp/v1/"));
+        // Still a table, with the changed rows marked cell by cell.
+        assert!(html.contains("<table>"), "{html}");
+        assert!(html.contains("<td><del>2</del></td>") || html.contains("<del>2</del>"), "{html}");
+        assert!(html.contains("<ins>5</ins>"), "{html}");
+        // Whole formulas marked, delimited for MathJax.
+        assert!(html.contains("<del><span class=\"math math-inline\">\\(r = 0.71\\)</span></del>"), "{html}");
+        assert!(html.contains("<ins><span class=\"math math-inline\">\\(r = 0.43\\)</span></ins>"), "{html}");
+        assert!(!html.contains("&lt;del&gt;"), "{html}");
+        assert_eq!(tokens("a $x + y$ b", true), ["a", " ", "$x + y$", " ", "b"]);
+        // Images resolve against the final version.
+        assert!(html.contains("<base href=\"file:///tmp/v1/\">"));
+        assert!(html.contains("<img src=\"fig.png\""));
+        // Headings and list items keep their markers outside the tags.
+        let m = mark_changes("# Old\n- x\n", "# Old\n- x\n- new item\n", true);
+        assert!(m.contains("- <ins>new item</ins>"), "{m}");
+        assert_eq!(file_url(Path::new("/a b/v1")), "file:///a%20b/v1/");
     }
 
     #[test]

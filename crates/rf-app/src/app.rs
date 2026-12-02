@@ -6,7 +6,7 @@ use crate::settings_view::SettingsView;
 use crate::i18n::{self, t, tf};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::Icon;
-use crate::widgets::{open_path, pill, section_title};
+use crate::widgets::{pill, section_title};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, IconName, Selectable, Sizable, TitleBar};
 use gpui_kit::*;
@@ -203,24 +203,12 @@ impl PaperRf {
                     .border_t_1()
                     .border_color(theme.sidebar_border)
                     .child(
-                        Button::new("database")
-                            .ghost()
-                            .small()
-                            .w_full()
-                            .justify_start()
-                            .icon(Icon::new(Lucide::Folder))
-                            .label(t("数据库"))
-                            .child(div().flex_1())
-                            .tooltip(format!(
-                                "{}\n{}",
-                                t("所有对抗会话（论文副本、各轮审稿与修订、日志、编辑结论）都保存在这里"),
-                                sessions_root().display()
-                            ))
-                            .on_click(|_, _, _| {
-                                let dir = sessions_root();
-                                let _ = std::fs::create_dir_all(&dir);
-                                open_path(&dir);
-                            }),
+                        div()
+                            .px_2()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(tf("数据库：{}", &[&sessions_root().display()])),
                     )
                     .child(
                         Button::new("settings")

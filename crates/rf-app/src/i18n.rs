@@ -480,6 +480,7 @@ const ENTRIES: &[(&str, [&str; 4])] = &[
     ("LaTeX 编译超时", ["LaTeX compilation timed out", "La compilación de LaTeX superó el tiempo límite", "La compilation LaTeX a expiré", "Компиляция LaTeX превысила время"]),
     ("对比 PDF 编译失败：{}（日志见 {}）", ["Comparison PDF failed to compile: {} (log: {})", "Falló la compilación del PDF comparativo: {} (registro: {})", "Échec de compilation du PDF comparatif : {} (journal : {})", "PDF сравнения не скомпилировался: {} (журнал: {})"]),
     ("找不到原稿所在目录 {}", ["Paper folder not found: {}", "No se encuentra la carpeta del artículo: {}", "Dossier de l'article introuvable : {}", "Папка статьи не найдена: {}"]),
+    ("数据库：{}", ["Database: {}", "Base de datos: {}", "Base de données : {}", "База данных: {}"]),
 ];
 
 #[cfg(test)]
