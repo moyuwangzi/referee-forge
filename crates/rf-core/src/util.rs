@@ -10,6 +10,101 @@ pub fn which(bin: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Make agent CLIs findable when the app is started from a desktop launcher or
+/// file manager (e.g. a double-clicked AppImage). Such processes inherit the
+/// desktop session's PATH, which usually lacks `~/.local/bin`, nvm/npm/bun
+/// dirs and whatever the user's shell rc files add — so `claude`, `codex` etc.
+/// looked "not installed" even though they work in a terminal.
+///
+/// Appends the login shell's PATH and common per-user bin dirs to `PATH`.
+/// Children (the agents themselves, `node` for npm-installed CLIs) inherit it.
+/// Call once at startup, before any other thread is spawned.
+pub fn augment_path() {
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    let mut entries: Vec<PathBuf> = std::env::split_paths(&current).collect();
+    let mut add = |d: PathBuf| {
+        if d.is_absolute() && d.is_dir() && !entries.contains(&d) {
+            entries.push(d);
+        }
+    };
+    if let Some(p) = login_shell_path() {
+        std::env::split_paths(&p).for_each(&mut add);
+    }
+    if let Some(home) = dirs::home_dir() {
+        for rel in [
+            ".local/bin",
+            "bin",
+            ".claude/local",
+            ".npm-global/bin",
+            ".bun/bin",
+            ".volta/bin",
+            ".deno/bin",
+            ".cargo/bin",
+            ".local/share/pnpm",
+        ] {
+            add(home.join(rel));
+        }
+        // nvm: every installed node version's bin dir, newest first.
+        if let Ok(rd) = fs::read_dir(home.join(".nvm/versions/node")) {
+            let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
+            v.sort_by(|a, b| b.cmp(a));
+            v.into_iter().for_each(&mut add);
+        }
+    }
+    for d in ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"] {
+        add(PathBuf::from(d));
+    }
+    if let Ok(joined) = std::env::join_paths(&entries) {
+        if joined != current {
+            std::env::set_var("PATH", joined);
+        }
+    }
+}
+
+/// PATH as the user's interactive login shell sets it, or `None` if that
+/// fails or takes more than a few seconds.
+fn login_shell_path() -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty())?;
+    const MARK: &str = "__RF_PATH__";
+    let mut child = Command::new(shell)
+        .args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdout, &mut buf);
+        buf
+    });
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < Duration::from_secs(3) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = reader.join().ok()?;
+    let mark = MARK.as_bytes();
+    let pos = |hay: &[u8]| hay.windows(mark.len()).position(|w| w == mark);
+    let a = pos(&out)? + mark.len();
+    let b = a + pos(&out[a..])?;
+    Some(std::ffi::OsString::from_vec(out[a..b].to_vec()))
+}
+
 /// Directory names never copied into a paper / data snapshot.
 const SKIP_DIRS: &[&str] = &[
     ".git",

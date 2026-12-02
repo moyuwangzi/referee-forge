@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::Icon;
 use crate::widgets::{open_path, pill, section_title};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme, IconName, Selectable, Sizable};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme, IconName, Selectable, Sizable, TitleBar};
 use gpui_kit::*;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -256,11 +256,25 @@ impl Render for PaperRf {
                 .child(t("从左侧选择一个会话，或新建对抗。"))
                 .into_any_element(),
         };
-        h_flex()
+        v_flex()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.render_sidebar(cx))
-            .child(div().flex_1().h_full().min_w_0().child(main))
+            .child(
+                TitleBar::new().child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t("Referee Forge · 论文对抗审稿")),
+                ),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.render_sidebar(cx))
+                    .child(div().flex_1().h_full().min_w_0().child(main)),
+            )
     }
 }

@@ -103,6 +103,7 @@ fn agent(name: &str, model: Option<String>, effort: Option<String>) -> Result<Ag
 }
 
 fn main() {
+    rf_core::util::augment_path();
     if let Err(e) = run() {
         eprintln!("error: {}", plain(&format!("{e:#}")));
         std::process::exit(1);
