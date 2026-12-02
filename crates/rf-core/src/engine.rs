@@ -688,7 +688,8 @@ impl Engine {
             round,
             role: Role::Editor,
             ok: true,
-            message: util::first_line(&outcome.final_text, 120),
+            message: decision_summary(&text)
+                .unwrap_or_else(|| util::first_line(&outcome.final_text, 120)),
         });
         self.emit(EngineEvent::DecisionReady { text });
         Ok(())
@@ -771,6 +772,30 @@ impl Engine {
         let patch = run(&[]);
         let _ = fs::write(out, &patch);
         run(&["--stat=100"])
+    }
+}
+
+/// The verdict line of decision.md: the first text line after the first
+/// section heading ("## 1. Decision"), without Markdown emphasis.
+fn decision_summary(decision: &str) -> Option<String> {
+    let line = decision
+        .lines()
+        .map(str::trim)
+        .skip_while(|l| !l.starts_with("##"))
+        .skip(1)
+        .find(|l| !l.is_empty() && !l.starts_with('#'))?;
+    let plain = line.replace("**", "").replace('*', "");
+    let plain = plain.trim();
+    (!plain.is_empty()).then(|| util::clip(plain, 120))
+}
+
+#[cfg(test)]
+mod decision_tests {
+    #[test]
+    fn verdict_line() {
+        let d = "# 编辑决定\n\n**稿件：** x\n\n## 1. Decision\n\n**Major revision（大修）。**\n\nBecause...";
+        assert_eq!(super::decision_summary(d).as_deref(), Some("Major revision（大修）。"));
+        assert_eq!(super::decision_summary("no headings"), None);
     }
 }
 
