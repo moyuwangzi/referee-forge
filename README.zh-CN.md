@@ -52,7 +52,9 @@
 - **也可以接任意 LLM API。** 内置一套工具循环（读写文件、运行 Python），支持 OpenAI 兼容接口和 Anthropic API。预置了 DeepSeek、Anthropic、OpenAI、Gemini、xAI、OpenRouter、Moonshot（Kimi）、通义千问（百炼）、智谱 GLM、豆包（火山方舟）、硅基流动和 Ollama。点「获取模型」即可列出该接口提供的模型。Key 从环境变量读取，不会被保存。
 - **两边可以用不同的 agent。** 审稿人和作者可以是不同的 agent 或模型，比如 Claude Code 审稿、Codex 改稿。
 - **人可以随时介入。** 每轮之间可以暂停，看过问题和改动后，以真正作者的身份给任一方下指示。
-- **问题追踪**贯穿各轮。每次修订都有**彩色 diff** 和 `latexdiff`，还有**评分变化**和累计费用。
+- **问题追踪**贯穿各轮。每次修订都有**彩色 diff** 和 `latexdiff`，还有**评分变化**，每一步都显示**耗时、token 用量和费用**。
+- **终稿对比。** 对抗结束后可以对比原稿和终稿：LaTeX 生成并编译 `latexdiff` PDF，Markdown/纯文本生成逐词标出增删的网页。
+- **一键写回原稿。** 把终稿写回你的论文目录，被替换的文件先备份为 `文件名.bak`；如果对抗期间你改过原稿，会提前提醒。
 - **默认安全。** agent 只能编辑文件并运行一份白名单里的命令（Python、LaTeX 工具等），「完全自动」需要手动开启。pi 没有自己的权限机制，所以放在沙箱里运行，只能写会话目录。除非你要求，agent 不会把这些运行存进它们自己的历史记录。
 - **可以中断后恢复。** 所有状态都存在磁盘上，停止或崩溃后能从断点继续。
 - **原生应用，速度快。** 用 Rust 和 [GPUI](https://www.gpui.rs/)（Zed 编辑器的界面框架）编写，不是网页应用。
@@ -103,6 +105,7 @@ Rust 工具链版本固定在 `rust-toolchain.toml`，rustup 会自动安装。D
 2. 填写目标期刊和研究领域，它们决定审稿人的标准和专业背景。
 3. 为两边各选一个 agent（或 API），设定轮数和报告语言。
 4. 点「开始对抗」，就能看到双方的工作过程。随时可以打开「问题追踪」「修订稿」「编辑结论」查看。
+5. 结束后，在「编辑结论」页可以生成原稿与终稿的对比，也可以点「应用到原稿目录…」把终稿写回。
 
 可以先用自带的例子试试：`examples/sleep_study/paper.md` 加 `examples/sleep_study/data/`。这篇论文故意夸大了自己的数据（论文写 r = 0.71，CSV 算出来是 0.43），还用问卷数据下因果结论。好的审稿人应该两处都能抓出来。
 
@@ -115,6 +118,8 @@ referee-forge-cli run paper/main.tex --data paper/data \
 
 referee-forge-cli list            # 列出会话
 referee-forge-cli resume <目录>   # 继续一个中断的会话
+referee-forge-cli compare <目录>  # 生成原稿与终稿的对比
+referee-forge-cli apply <目录>    # 把终稿写回论文目录（会先确认；原文件改名为 .bak）
 ```
 
 可选的 agent：`claude`、`codex`、`agy`、`pi`、`deepseek`（API，读 `DEEPSEEK_API_KEY`）、`anthropic-api`（读 `ANTHROPIC_API_KEY`）。全部选项见 `referee-forge-cli run --help`。

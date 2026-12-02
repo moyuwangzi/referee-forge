@@ -9,6 +9,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, IconName, Selectable, Sizable};
 use gpui_kit::*;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use rf_core::config::{sessions_root, OutputLanguage, SessionConfig};
 use rf_core::{engine, Session};
@@ -296,7 +297,7 @@ impl Render for NewSessionForm {
         v_flex()
             .id("form-scroll")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_6()
             .gap_4()
             .child(

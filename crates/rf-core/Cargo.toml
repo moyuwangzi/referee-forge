@@ -11,3 +11,5 @@ async-channel.workspace = true
 chrono.workspace = true
 ureq = { version = "2", features = ["json"] }
 dirs = "6"
+similar = "2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

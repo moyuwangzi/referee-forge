@@ -10,6 +10,7 @@ use crate::widgets::{open_path, pill, section_title};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, IconName, Selectable, Sizable};
 use gpui_kit::*;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use rf_core::config::sessions_root;
 use rf_core::session::{list_sessions, SessionMeta, SessionStatus};
@@ -190,7 +191,7 @@ impl PaperRf {
                 v_flex()
                     .id("session-list")
                     .flex_1()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .px_2()
                     .gap_1()
                     .children(items),

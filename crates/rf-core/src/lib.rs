@@ -5,6 +5,7 @@ pub mod agent;
 pub mod catalog;
 pub mod config;
 pub mod engine;
+pub mod finalize;
 pub mod prompts;
 pub mod review;
 pub mod session;
@@ -13,5 +14,5 @@ pub mod util;
 
 pub use agent::{AgentEvent, CancelToken, EventKind, Role};
 pub use config::{AgentKind, AgentSpec, ApiConfig, ApiFlavor, ApiPreset, API_PRESETS, OutputLanguage, Permission, SessionConfig};
-pub use engine::{Command, EngineEvent, EngineHandle, TimedEvent};
+pub use engine::{Command, EngineEvent, EngineHandle, StepUsage, TimedEvent};
 pub use session::{Session, SessionMeta, SessionStatus};

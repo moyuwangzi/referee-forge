@@ -8,12 +8,14 @@ use crate::widgets::{
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme, IconName, Selectable, Sizable};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, IconName, Selectable, Sizable};
 use gpui_kit::*;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use rf_core::engine::{self, Command, EngineEvent, EngineHandle, TimedEvent};
+use rf_core::engine::{self, Command, EngineEvent, EngineHandle, StepUsage, TimedEvent};
 use rf_core::review::{Issue, IssueReply, Severity};
 use rf_core::session::{Session, SessionMeta, SessionStatus};
+use rf_core::finalize;
 use rf_core::util;
 use rf_core::{AgentEvent, EventKind, Role};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -48,6 +50,7 @@ struct Step {
     finished: Option<chrono::DateTime<chrono::Local>>,
     /// review.md / response.md / decision.md once available.
     doc: Option<String>,
+    usage: Option<StepUsage>,
 }
 
 pub struct SessionView {
@@ -72,6 +75,26 @@ pub struct SessionView {
     follow: bool,
     scroll: ScrollHandle,
     placeholders: i18n::Placeholders,
+    /// Comparison of the original with the final version.
+    compare: Job<PathBuf>,
+    /// Writing the final version back to the paper folder.
+    apply: ApplyState,
+}
+
+/// A background job's state.
+enum Job<T> {
+    Idle,
+    Running,
+    Done(T),
+    Failed(String),
+}
+
+enum ApplyState {
+    Idle,
+    /// Waiting for the user to confirm these changes.
+    Confirm(finalize::ApplyPlan),
+    Done(finalize::ApplyReport, PathBuf),
+    Failed(String),
 }
 
 impl SessionView {
@@ -111,11 +134,13 @@ impl SessionView {
             follow: true,
             scroll: ScrollHandle::new(),
             placeholders: i18n::Placeholders::default(),
+            compare: Job::Idle,
+            apply: ApplyState::Idle,
         };
         this.placeholders.area(&this.reviewer_note, "给审稿人的指示（可选），如：第 3 条已和作者达成一致，不必再追究");
         this.placeholders.area(&this.author_note, "给作者的指示（可选），如：R1-2 坚持反驳；补做稳健性检验");
         for te in engine::load_events(&dir) {
-            this.apply(te.event);
+            this.apply(te.event, te.at);
         }
         // Replayed history: nothing is actually running in this process.
         for s in &mut this.steps {
@@ -176,7 +201,7 @@ impl SessionView {
             te.event,
             EngineEvent::Status { .. } | EngineEvent::ReviewReady { .. } | EngineEvent::DecisionReady { .. }
         );
-        self.apply(te.event);
+        self.apply(te.event, te.at);
         if refresh_root {
             if let Some(root) = self.root.upgrade() {
                 root.update(cx, |r, cx| r.refresh(cx));
@@ -205,7 +230,9 @@ impl SessionView {
     }
 
     /// Fold one engine event into the view model.
-    fn apply(&mut self, ev: EngineEvent) {
+    /// Apply one engine event; `at` is when it happened (events are also
+    /// replayed from disk when a session is opened).
+    fn apply(&mut self, ev: EngineEvent, at: chrono::DateTime<chrono::Local>) {
         match ev {
             EngineEvent::StepStarted { round, role, agent } => {
                 self.awaiting = None;
@@ -217,7 +244,8 @@ impl SessionView {
                     message: String::new(),
                     events: vec![],
                     dropped: 0,
-                    started: chrono::Local::now(),
+                    usage: None,
+                    started: at,
                     finished: None,
                     doc: None,
                 });
@@ -236,13 +264,15 @@ impl SessionView {
                 role,
                 ok,
                 message,
+                usage,
             } => {
                 let doc = if ok { self.read_doc(round, role) } else { None };
                 if let Some(s) = self.current_step(round, role) {
                     s.state = if ok { StepState::Done } else { StepState::Failed };
                     s.message = message;
-                    s.finished = Some(chrono::Local::now());
+                    s.finished = Some(at);
                     s.doc = doc;
+                    s.usage = usage;
                 }
             }
             EngineEvent::ReviewReady { .. } | EngineEvent::ResponseReady { .. } => {
@@ -589,7 +619,8 @@ impl SessionView {
                                 s.agent,
                                 s.started.format("%H:%M:%S"),
                                 duration
-                            )),
+                            ))
+                            .when_some(s.usage.and_then(usage_text), |d, u| d.child(format!(" · {u}"))),
                     ),
             );
         if !s.message.is_empty() {
@@ -721,6 +752,7 @@ impl SessionView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .vertical_scrollbar(&self.scroll)
             .child(col)
             .into_any_element()
     }
@@ -893,7 +925,7 @@ impl SessionView {
         div()
             .id("issues")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .p_5()
@@ -978,7 +1010,7 @@ impl SessionView {
         div()
             .id("revisions")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .p_5()
@@ -1044,6 +1076,7 @@ impl SessionView {
     }
 
     fn render_decision(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let final_card = self.render_final(cx);
         let theme = cx.theme().clone();
         // Score trend table.
         let reviews: Vec<(u32, &rf_core::review::Review)> = self
@@ -1098,11 +1131,12 @@ impl SessionView {
         div()
             .id("decision")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .p_5()
                     .gap_4()
+                    .when_some(final_card, |d, c| d.child(c))
                     .when(!reviews.is_empty(), |d| {
                         d.child(card(cx).child(section_title(t("审稿评分变化（1–5）"), cx)).child(table))
                     })
@@ -1119,6 +1153,258 @@ impl SessionView {
                     }),
             )
             .into_any_element()
+    }
+}
+
+impl SessionView {
+    fn build_comparison(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.compare, Job::Running) {
+            return;
+        }
+        self.compare = Job::Running;
+        cx.notify();
+        let (dir, meta) = (self.dir.clone(), self.meta.clone());
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { finalize::build_comparison(&dir, &meta).map_err(|e| format!("{e:#}")) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.compare = match result {
+                    Ok(p) => {
+                        open_path(&p);
+                        Job::Done(p)
+                    }
+                    Err(e) => Job::Failed(e),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn plan_apply(&mut self, cx: &mut Context<Self>) {
+        self.apply = match finalize::plan_apply(&self.dir, &self.meta) {
+            Ok(plan) => ApplyState::Confirm(plan),
+            Err(e) => ApplyState::Failed(format!("{e:#}")),
+        };
+        cx.notify();
+    }
+
+    fn confirm_apply(&mut self, cx: &mut Context<Self>) {
+        let ApplyState::Confirm(plan) = &self.apply else { return };
+        let root = plan.root.clone();
+        self.apply = match finalize::apply(&self.dir, plan) {
+            Ok(report) => ApplyState::Done(report, root),
+            Err(e) => ApplyState::Failed(format!("{e:#}")),
+        };
+        cx.notify();
+    }
+
+    /// "Final version" card: comparison with the original, and writing the
+    /// final version back to the paper folder. Shown once the debate is over.
+    fn render_final(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let v = self.meta.latest_version;
+        if v == 0 || self.is_running() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let latex = finalize::is_latex(&self.meta);
+        let root = finalize::original_root(&self.meta);
+        let busy = matches!(self.compare, Job::Running);
+
+        let compare_status = match &self.compare {
+            Job::Idle => None,
+            Job::Running => Some(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(if latex { t("正在用 latexdiff 生成并编译对比 PDF…") } else { t("正在生成对比页面…") }),
+            ),
+            Job::Done(p) => Some(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(tf("已生成：{}", &[&p.display()])),
+            ),
+            Job::Failed(e) => Some(div().text_xs().text_color(theme.red).child(i18n::core(e))),
+        };
+        let compare_done = match &self.compare {
+            Job::Done(p) => Some(p.clone()),
+            _ => None,
+        };
+
+        let apply_part: AnyElement = match &self.apply {
+            ApplyState::Idle => div().into_any_element(),
+            ApplyState::Failed(e) => div().text_xs().text_color(theme.red).child(i18n::core(e)).into_any_element(),
+            ApplyState::Done(report, root) => v_flex()
+                .gap_1()
+                .text_sm()
+                .child(tf("已写入 {} 个文件到 {}。", &[&report.written, &root.display()]))
+                .when(!report.backups.is_empty(), |d| {
+                    d.child(
+                        div().text_xs().text_color(theme.muted_foreground).child(tf(
+                            "原文件已备份：{}",
+                            &[&report
+                                .backups
+                                .iter()
+                                .map(|(_, b)| b.display().to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")],
+                        )),
+                    )
+                })
+                .into_any_element(),
+            ApplyState::Confirm(plan) if plan.changes.is_empty() => div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(t("原稿目录里的文件已经和终稿一致，没有需要写入的内容。"))
+                .into_any_element(),
+            ApplyState::Confirm(plan) => {
+                let conflicts = plan.changes.iter().filter(|c| c.conflict).count();
+                let rows = plan.changes.iter().map(|c| {
+                    h_flex()
+                        .gap_2()
+                        .text_xs()
+                        .font_family("monospace")
+                        .child(pill(
+                            match c.kind {
+                                finalize::ChangeKind::Modified => t("修改"),
+                                finalize::ChangeKind::Added => t("新增"),
+                            },
+                            match c.kind {
+                                finalize::ChangeKind::Modified => theme.blue,
+                                finalize::ChangeKind::Added => theme.green,
+                            },
+                        ))
+                        .child(c.rel.display().to_string())
+                        .when(c.conflict, |d| {
+                            d.child(div().text_color(theme.yellow).child(t("（原稿目录中的文件在对抗期间被改动过）")))
+                        })
+                });
+                v_flex()
+                    .gap_2()
+                    .p_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.yellow)
+                    .bg(theme.yellow.opacity(0.08))
+                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(tf(
+                        "将把终稿 v{} 的以下文件写入 {}，被替换的原文件会改名为 .bak 备份：",
+                        &[&plan.version, &plan.root.display()],
+                    )))
+                    .children(rows)
+                    .when(conflicts > 0, |d| {
+                        d.child(div().text_xs().text_color(theme.yellow).child(t(
+                            "有文件在对抗期间被你改动过：这些改动不会丢失（同样备份为 .bak），但不会合并进终稿。",
+                        )))
+                    })
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("apply-confirm")
+                                    .small()
+                                    .primary()
+                                    .label(t("确认写入"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.confirm_apply(cx))),
+                            )
+                            .child(
+                                Button::new("apply-cancel")
+                                    .small()
+                                    .label(t("取消"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.apply = ApplyState::Idle;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .into_any_element()
+            }
+        };
+
+        let final_dir = self.dir.join("versions").join(format!("v{v}"));
+        Some(
+            card(cx)
+                .child(section_title(tf("终稿 v{}", &[&v]), cx))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(if latex {
+                            t("对比原稿和终稿：用 latexdiff 生成标出增删的 PDF。")
+                        } else {
+                            t("对比原稿和终稿：生成逐词标出增删的网页（删除为红色删除线，新增为绿色）。")
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            Button::new("build-compare")
+                                .small()
+                                .primary()
+                                .label(match (latex, busy) {
+                                    (_, true) => t("生成中…"),
+                                    (true, false) => t("生成对比 PDF"),
+                                    (false, false) => t("生成对比页面"),
+                                })
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.build_comparison(cx))),
+                        )
+                        .when_some(compare_done, |d, p| {
+                            d.child(
+                                Button::new("open-compare")
+                                    .small()
+                                    .label(t("打开对比"))
+                                    .on_click(move |_, _, _| open_path(&p)),
+                            )
+                        })
+                        .child(
+                            Button::new("open-final")
+                                .small()
+                                .ghost()
+                                .label(t("打开终稿目录"))
+                                .on_click(move |_, _, _| open_path(&final_dir)),
+                        )
+                        .when_some(root, |d, root| {
+                            d.child(
+                                Button::new("apply-final")
+                                    .small()
+                                    .label(t("应用到原稿目录…"))
+                                    .tooltip(root.display().to_string())
+                                    .disabled(matches!(self.apply, ApplyState::Confirm(_)))
+                                    .on_click(cx.listener(|this, _, _, cx| this.plan_apply(cx))),
+                            )
+                        }),
+                )
+                .when_some(compare_status, |d, s| d.child(s))
+                .child(apply_part),
+        )
+    }
+}
+
+/// "in 1.2M · out 35.4k tokens · $0.07" for a finished step.
+fn usage_text(u: StepUsage) -> Option<String> {
+    let mut parts = vec![];
+    if u.input_tokens.is_some() || u.output_tokens.is_some() {
+        parts.push(tf(
+            "输入 {} · 输出 {} tokens",
+            &[&compact(u.input_tokens.unwrap_or(0)), &compact(u.output_tokens.unwrap_or(0))],
+        ));
+    }
+    if let Some(c) = u.cost_usd.filter(|c| *c > 0.0) {
+        parts.push(format!("${c:.3}"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+fn compact(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => format!("{:.1}k", n as f64 / 1e3),
+        _ => format!("{:.2}M", n as f64 / 1e6),
     }
 }
 

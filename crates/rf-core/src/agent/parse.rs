@@ -138,7 +138,15 @@ impl LineParser for ClaudeParser {
                 self.final_text = r.to_string();
             }
             self.cost = v.get("total_cost_usd").and_then(Value::as_f64);
-            self.input_tokens = v.pointer("/usage/input_tokens").and_then(Value::as_u64);
+            // Input includes prompt-cache reads and writes, reported separately.
+            self.input_tokens = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+                .iter()
+                .map(|k| v.pointer(&format!("/usage/{k}")).and_then(Value::as_u64))
+                .reduce(|a, b| match (a, b) {
+                    (None, None) => None,
+                    (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+                })
+                .flatten();
             self.output_tokens = v.pointer("/usage/output_tokens").and_then(Value::as_u64);
             if v.get("is_error").and_then(Value::as_bool) == Some(true) {
                 let msg = str_of(&v, "result")

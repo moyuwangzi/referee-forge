@@ -65,6 +65,16 @@ enum Cmd {
     },
     /// Resume an interrupted session.
     Resume { dir: PathBuf },
+    /// Compare the original manuscript with the final version (PDF for
+    /// LaTeX via latexdiff, HTML for Markdown / text) and print its path.
+    Compare { dir: PathBuf },
+    /// Copy the final version into the original paper folder; replaced files
+    /// are kept as `<name>.bak`. Lists the changes and asks first unless --yes.
+    Apply {
+        dir: PathBuf,
+        #[arg(long)]
+        yes: bool,
+    },
     /// List sessions.
     List {
         #[arg(long)]
@@ -102,6 +112,45 @@ fn main() {
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let dir = match cli.cmd {
+        Cmd::Compare { dir } => {
+            let (_, meta) = Session::open(&dir)?;
+            let out = rf_core::finalize::build_comparison(&dir, &meta)?;
+            println!("{}", out.display());
+            return Ok(());
+        }
+        Cmd::Apply { dir, yes } => {
+            let (_, meta) = Session::open(&dir)?;
+            let plan = rf_core::finalize::plan_apply(&dir, &meta)?;
+            if plan.changes.is_empty() {
+                println!("{} 已与终稿一致，无需写入。", plan.root.display());
+                return Ok(());
+            }
+            println!("将把终稿 v{} 的以下文件写入 {}（被替换的文件先改名为 .bak）：", plan.version, plan.root.display());
+            for c in &plan.changes {
+                let kind = match c.kind {
+                    rf_core::finalize::ChangeKind::Modified => "修改",
+                    rf_core::finalize::ChangeKind::Added => "新增",
+                };
+                let warn = if c.conflict { "  ⚠ 原稿目录中的文件在对抗期间被改动过" } else { "" };
+                println!("  {kind}  {}{warn}", c.rel.display());
+            }
+            if !yes {
+                print!("确认写入？[y/N] ");
+                std::io::Write::flush(&mut std::io::stdout())?;
+                let mut line = String::new();
+                std::io::stdin().lock().read_line(&mut line)?;
+                if !matches!(line.trim(), "y" | "Y" | "yes") {
+                    println!("已取消。");
+                    return Ok(());
+                }
+            }
+            let r = rf_core::finalize::apply(&dir, &plan)?;
+            println!("已写入 {} 个文件。", r.written);
+            for (orig, bak) in r.backups {
+                println!("  {} → {}", orig.display(), bak.display());
+            }
+            return Ok(());
+        }
         Cmd::List { root } => {
             for (dir, meta) in rf_core::session::list_sessions(&root.unwrap_or_else(sessions_root)) {
                 println!(

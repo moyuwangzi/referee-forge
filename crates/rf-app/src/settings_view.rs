@@ -9,6 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, Selectable, Sizable};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use rf_core::config::{default_sessions_root, sessions_root, sessions_root_from_env, update_settings};
 use rf_core::session::{migrate_database, remove_migrated, Migration};
 use std::path::PathBuf;
@@ -301,7 +302,7 @@ impl Render for SettingsView {
         v_flex()
             .id("settings-scroll")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_6()
             .gap_4()
             .child(div().text_xl().font_weight(FontWeight::BOLD).child(t("设置")))

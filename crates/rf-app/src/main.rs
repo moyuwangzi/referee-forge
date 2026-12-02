@@ -14,6 +14,11 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             i18n::init();
+            // Always show scrollbars so long pages can be dragged, not only wheeled.
+            gpui_kit::component::Theme::set_scrollbar_mode(
+                gpui_kit::component::scroll::ScrollbarMode::Always,
+                cx,
+            );
             let bounds = Bounds::centered(None, size(px(1360.), px(900.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

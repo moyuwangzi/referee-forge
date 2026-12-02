@@ -36,7 +36,15 @@ use std::time::Duration;
 pub enum EngineEvent {
     StepStarted { round: u32, role: Role, agent: String },
     Agent { round: u32, role: Role, event: AgentEvent },
-    StepFinished { round: u32, role: Role, ok: bool, message: String },
+    StepFinished {
+        round: u32,
+        role: Role,
+        ok: bool,
+        message: String,
+        /// Tokens and cost of the agent runs in this step (absent in old sessions).
+        #[serde(default)]
+        usage: Option<StepUsage>,
+    },
     ReviewReady { round: u32, review: Review },
     ResponseReady { round: u32, response: AuthorResponse, diff_stat: String },
     DecisionReady { text: String },
@@ -44,6 +52,36 @@ pub enum EngineEvent {
     AwaitingUser { round: u32 },
     Status { status: SessionStatus },
     Log { text: String },
+}
+
+/// Token use and cost of one step (an agent run plus any JSON-repair run).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct StepUsage {
+    #[serde(default)]
+    pub input_tokens: Option<u64>,
+    #[serde(default)]
+    pub output_tokens: Option<u64>,
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
+}
+
+impl StepUsage {
+    fn add(&mut self, o: &AgentOutcome) {
+        let sum_u = |a: Option<u64>, b: Option<u64>| match (a, b) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+        };
+        self.input_tokens = sum_u(self.input_tokens, o.input_tokens);
+        self.output_tokens = sum_u(self.output_tokens, o.output_tokens);
+        self.cost_usd = match (self.cost_usd, o.cost_usd) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+        };
+    }
+
+    fn is_empty(&self) -> bool {
+        self.input_tokens.is_none() && self.output_tokens.is_none() && self.cost_usd.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,6 +131,7 @@ pub fn start(dir: PathBuf) -> Result<EngineHandle> {
         log,
         notes: Default::default(),
         finish_now: false,
+        step_usage: StepUsage::default(),
     };
     std::thread::Builder::new()
         .name("rf-engine".into())
@@ -130,6 +169,8 @@ struct Engine {
     log: fs::File,
     notes: Notes,
     finish_now: bool,
+    /// Usage of the step in progress, attached to its `StepFinished` event.
+    step_usage: StepUsage,
 }
 
 enum Flow {
@@ -138,7 +179,15 @@ enum Flow {
 }
 
 impl Engine {
-    fn emit(&mut self, event: EngineEvent) {
+    fn emit(&mut self, mut event: EngineEvent) {
+        match &mut event {
+            EngineEvent::StepStarted { .. } => self.step_usage = StepUsage::default(),
+            EngineEvent::StepFinished { usage, .. } => {
+                let u = std::mem::take(&mut self.step_usage);
+                *usage = (!u.is_empty()).then_some(u);
+            }
+            _ => {}
+        }
         let te = TimedEvent {
             at: Local::now(),
             event,
@@ -355,7 +404,11 @@ impl Engine {
             }
             let _ = tx.send_blocking(te);
         };
-        agent::run(spec, &task, &self.cancel, &mut sink)
+        let outcome = agent::run(spec, &task, &self.cancel, &mut sink);
+        if let Ok(o) = &outcome {
+            self.step_usage.add(o);
+        }
+        outcome
     }
 
     /// Copy the paper version and link the data into a fresh workdir.
@@ -413,6 +466,7 @@ impl Engine {
             Ok(o) => o,
             Err(e) => {
                 self.emit(EngineEvent::StepFinished {
+                usage: None,
                     round,
                     role: Role::Reviewer,
                     ok: false,
@@ -450,6 +504,7 @@ impl Engine {
         rec.final_check = final_check;
         self.save()?;
         self.emit(EngineEvent::StepFinished {
+                usage: None,
             round,
             role: Role::Reviewer,
             ok: true,
@@ -499,6 +554,7 @@ impl Engine {
             Ok(o) => o,
             Err(e) => {
                 self.emit(EngineEvent::StepFinished {
+                usage: None,
                     round,
                     role: Role::Author,
                     ok: false,
@@ -560,6 +616,7 @@ impl Engine {
             .filter(|r| r.action == review::AuthorAction::Rebutted)
             .count();
         self.emit(EngineEvent::StepFinished {
+                usage: None,
             round,
             role: Role::Author,
             ok: true,
@@ -611,6 +668,7 @@ impl Engine {
             Ok(o) => o,
             Err(e) => {
                 self.emit(EngineEvent::StepFinished {
+                usage: None,
                     round,
                     role: Role::Editor,
                     ok: false,
@@ -626,6 +684,7 @@ impl Engine {
         self.meta.decision = Some(text.clone());
         self.save()?;
         self.emit(EngineEvent::StepFinished {
+                usage: None,
             round,
             role: Role::Editor,
             ok: true,

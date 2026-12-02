@@ -52,7 +52,9 @@ Everything happens on a copy of your paper inside the session folder — the ori
 - **Or any LLM API.** A built-in tool loop (read/write files, run Python) for OpenAI-compatible endpoints and the Anthropic API. Presets for DeepSeek, Anthropic, OpenAI, Gemini, xAI, OpenRouter, Moonshot (Kimi), Qwen (DashScope), GLM, Doubao (Ark), SiliconFlow and Ollama; *Fetch models* lists what the endpoint offers. Keys are read from environment variables and never stored.
 - **Mix and match.** The reviewer and the author can be different agents or models (e.g. Claude Code reviewing, Codex revising).
 - **Stay in the loop.** Pause between rounds, read the issues and the diff, and give either side instructions as the real author.
-- **Issue tracker** across rounds, **coloured diffs** and `latexdiff` output for every revision, **score history**, and running cost.
+- **Issue tracker** across rounds, **coloured diffs** and `latexdiff` output for every revision, **score history**, and per-step **duration, tokens and cost**.
+- **Final comparison.** When the debate is over, compare the original with the final version: for LaTeX a compiled `latexdiff` PDF, for Markdown/text a rendered page with every changed word marked.
+- **Apply to your paper.** Write the final version back into your paper folder in one click; every replaced file is first kept as `name.ext.bak`, and you're warned if you edited the original during the debate.
 - **Safe by default.** Agents get file edits plus an allow-list of commands (Python, LaTeX tools, …); "fully automatic" mode is opt-in. pi has no permission system of its own, so it runs in a sandbox that can only write to the session folder. Agent CLIs don't keep these runs in their own history unless you ask them to.
 - **Resumable.** All state is on disk; a stopped or crashed session picks up where it left off.
 - **Native and fast.** Built in Rust with [GPUI](https://www.gpui.rs/) (the UI framework behind the Zed editor) — not a web app.
@@ -103,6 +105,7 @@ The Rust toolchain version is pinned in `rust-toolchain.toml` (rustup installs i
 2. Fill in the target venue and field — they set the reviewer's expectations and expertise.
 3. Pick an agent (or API) for each side, the number of rounds and the report language.
 4. **Start debate** and watch both sides work. Open **Issues**, **Revisions** and **Decision** at any time.
+5. When it's done, the **Decision** tab offers the original-vs-final comparison and **Apply to paper folder…**.
 
 Try it with the bundled example: `examples/sleep_study/paper.md` with `examples/sleep_study/data/`. The paper deliberately overstates its own data (it reports r = 0.71; the CSV gives 0.43) and makes causal claims from a survey; a good reviewer catches both.
 
@@ -115,6 +118,8 @@ referee-forge-cli run paper/main.tex --data paper/data \
 
 referee-forge-cli list            # sessions
 referee-forge-cli resume <dir>    # continue a stopped session
+referee-forge-cli compare <dir>   # build the original-vs-final comparison
+referee-forge-cli apply <dir>     # copy the final version into the paper folder (asks first; originals → .bak)
 ```
 
 Agents: `claude`, `codex`, `agy`, `pi`, `deepseek` (API, `DEEPSEEK_API_KEY`), `anthropic-api` (`ANTHROPIC_API_KEY`). Run `referee-forge-cli run --help` for all options.
