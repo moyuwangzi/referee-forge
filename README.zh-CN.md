@@ -46,7 +46,8 @@
   | Codex（`codex`） | 已支持 |
   | Antigravity（`agy`） | 已支持 |
   | pi（`pi`），可用 pi 支持的任何服务商 | 已支持，运行在 `bwrap` 沙箱中 |
-  | Gemini CLI、GitHub Copilot CLI、Cursor CLI、OpenCode、Qwen Code、Kimi CLI、Amp、Droid、Goose、Crush | 会列出并检测是否已安装，暂未适配 |
+  | OpenCode（`opencode`），可用 OpenCode 支持的任何服务商 | 已支持，运行在 `bwrap` 沙箱中 |
+  | Gemini CLI、GitHub Copilot CLI、Cursor CLI、Qwen Code、Kimi CLI、Amp、Droid、Goose、Crush | 会列出并检测是否已安装，暂未适配 |
 
   模型和推理强度都从下拉框里选，选项由各个 CLI 自己提供。
 - **也可以接任意 LLM API（备用方案）。** 内置一套最简工具循环（读写文件、运行 Python），支持 OpenAI 兼容接口和 Anthropic API。预置了 DeepSeek、Anthropic、OpenAI、Gemini、xAI、OpenRouter、Moonshot（Kimi）、通义千问（百炼）、智谱 GLM、豆包（火山方舟）、硅基流动和 Ollama。点「获取模型」即可列出该接口提供的模型。Key 从环境变量读取，不会被保存。

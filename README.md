@@ -46,7 +46,8 @@ Everything happens on a copy of your paper inside the session folder — the ori
   | Codex (`codex`) | supported |
   | Antigravity (`agy`) | supported |
   | pi (`pi`) — any provider pi supports | supported, runs inside a `bwrap` sandbox |
-  | Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Qwen Code, Kimi CLI, Amp, Droid, Goose, Crush | listed and detected; not yet supported |
+  | OpenCode (`opencode`) — any provider OpenCode supports | supported, runs inside a `bwrap` sandbox |
+  | Gemini CLI, GitHub Copilot CLI, Cursor CLI, Qwen Code, Kimi CLI, Amp, Droid, Goose, Crush | listed and detected; not yet supported |
 
   Models and reasoning effort are picked from drop-downs filled from each CLI.
 - **Or any LLM API** (fallback). A minimal built-in tool loop (read/write files, run Python) for OpenAI-compatible endpoints and the Anthropic API. Presets for DeepSeek, Anthropic, OpenAI, Gemini, xAI, OpenRouter, Moonshot (Kimi), Qwen (DashScope), GLM, Doubao (Ark), SiliconFlow and Ollama; *Fetch models* lists what the endpoint offers. Keys are read from environment variables and never stored.
