@@ -2,12 +2,23 @@ use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Locate an executable on PATH.
+/// Locate an executable on PATH. On Windows also tries the `PATHEXT`
+/// extensions (`claude` → `claude.exe` / `claude.cmd`).
 pub fn which(bin: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(bin))
-        .find(|p| p.is_file())
+    let exts: Vec<String> = if cfg!(windows) {
+        let pe = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into());
+        std::iter::once(String::new())
+            .chain(pe.split(';').filter(|e| !e.is_empty()).map(|e| e.to_ascii_lowercase()))
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    std::env::split_paths(&path).find_map(|dir| {
+        exts.iter()
+            .map(|e| dir.join(format!("{bin}{e}")))
+            .find(|p| p.is_file())
+    })
 }
 
 /// Make agent CLIs findable when the app is started from a desktop launcher or
@@ -41,6 +52,9 @@ pub fn augment_path() {
             ".deno/bin",
             ".cargo/bin",
             ".local/share/pnpm",
+            // Windows: npm global installs, Scoop.
+            "AppData/Roaming/npm",
+            "scoop/shims",
         ] {
             add(home.join(rel));
         }
@@ -61,8 +75,16 @@ pub fn augment_path() {
     }
 }
 
+/// Windows: no login shell to ask; the per-user bin dirs above cover the
+/// usual installers.
+#[cfg(not(unix))]
+fn login_shell_path() -> Option<std::ffi::OsString> {
+    None
+}
+
 /// PATH as the user's interactive login shell sets it, or `None` if that
 /// fails or takes more than a few seconds.
+#[cfg(unix)]
 fn login_shell_path() -> Option<std::ffi::OsString> {
     use std::os::unix::ffi::OsStringExt;
     use std::process::{Command, Stdio};
@@ -246,4 +268,36 @@ pub fn extract_json_object(text: &str) -> Option<serde_json::Value> {
         return None;
     }
     serde_json::from_str(&text[start..=end]).ok()
+}
+
+/// Undo [`make_read_only`] for everything under `dir`.
+pub fn make_writable(dir: &Path) {
+    fn walk(p: &Path) {
+        if let Ok(rd) = fs::read_dir(p) {
+            for e in rd.flatten() {
+                let path = e.path();
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_dir() {
+                    walk(&path);
+                } else if ft.is_file() {
+                    if let Ok(meta) = fs::metadata(&path) {
+                        let mut perm = meta.permissions();
+                        #[allow(clippy::permissions_set_readonly_false)]
+                        perm.set_readonly(false);
+                        let _ = fs::set_permissions(&path, perm);
+                    }
+                }
+            }
+        }
+    }
+    walk(dir);
+}
+
+/// `fs::remove_dir_all` that also works on Windows, where read-only files
+/// (the data snapshot) cannot be deleted.
+pub fn remove_dir_force(dir: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        make_writable(dir);
+    }
+    fs::remove_dir_all(dir)
 }

@@ -434,7 +434,7 @@ impl Tools {
         Self {
             root,
             readable,
-            bwrap: crate::util::which("bwrap"),
+            bwrap: crate::platform::bwrap(),
             timeout: task.timeout,
         }
     }
@@ -590,7 +590,7 @@ impl Tools {
             .min(900)
             .min(self.timeout.as_secs().max(30));
 
-        let python = crate::util::which("python3").ok_or_else(|| anyhow!("python3 not found"))?;
+        let python = crate::platform::python().ok_or_else(|| anyhow!("python not found"))?;
         let mut cmd = if let Some(bw) = &self.bwrap {
             let mut c = Command::new(bw);
             let root = self.root.display().to_string();

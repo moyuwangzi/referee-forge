@@ -49,7 +49,7 @@ Everything happens on a copy of your paper inside the session folder — the ori
   | Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Qwen Code, Kimi CLI, Amp, Droid, Goose, Crush | listed and detected; not yet supported |
 
   Models and reasoning effort are picked from drop-downs filled from each CLI.
-- **Or any LLM API.** A built-in tool loop (read/write files, run Python) for OpenAI-compatible endpoints and the Anthropic API. Presets for DeepSeek, Anthropic, OpenAI, Gemini, xAI, OpenRouter, Moonshot (Kimi), Qwen (DashScope), GLM, Doubao (Ark), SiliconFlow and Ollama; *Fetch models* lists what the endpoint offers. Keys are read from environment variables and never stored.
+- **Or any LLM API** (fallback). A minimal built-in tool loop (read/write files, run Python) for OpenAI-compatible endpoints and the Anthropic API. Presets for DeepSeek, Anthropic, OpenAI, Gemini, xAI, OpenRouter, Moonshot (Kimi), Qwen (DashScope), GLM, Doubao (Ark), SiliconFlow and Ollama; *Fetch models* lists what the endpoint offers. Keys are read from environment variables and never stored.
 - **Mix and match.** The reviewer and the author can be different agents or models (e.g. Claude Code reviewing, Codex revising).
 - **Stay in the loop.** Pause between rounds, read the issues and the diff, and give either side instructions as the real author.
 - **Issue tracker** across rounds, **coloured diffs** and `latexdiff` output for every revision, **score history**, and per-step **duration, tokens and cost**.
@@ -67,7 +67,7 @@ Everything happens on a copy of your paper inside the session folder — the ori
 
 ## Install
 
-### AppImage (recommended)
+### Linux: AppImage (recommended)
 
 Download `Referee_Forge-<version>-x86_64.AppImage` from the [latest release](https://github.com/moyuwangzi/referee-forge/releases/latest), then:
 
@@ -80,9 +80,16 @@ It runs on x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fed
 
 If your system lacks FUSE, add `--appimage-extract-and-run`.
 
+### Windows (preview)
+
+Download `Referee_Forge-<version>-x86_64-windows.zip` from the [latest release](https://github.com/moyuwangzi/referee-forge/releases/latest), unzip it anywhere and double-click `referee-forge.exe` — no installation needed. The zip also contains `referee-forge-cli.exe`.
+
+The Windows build is a **preview**: it is compiled and unit-tested automatically on Windows, but hasn't been tried much on real Windows desktops yet — please [report problems](https://github.com/moyuwangzi/referee-forge/issues). Because it isn't code-signed, SmartScreen may warn on first start: click *More info* → *Run anyway*. The bwrap sandbox (for pi, and for Python in API mode) is Linux-only.
+
 ### You also need
 
-- **At least one agent:** one of the supported CLIs above, installed and logged in — or an API key in an environment variable.
+- **At least one agent CLI — recommended.** Install one of the supported coding agents (Claude Code, Codex, Antigravity or pi) and log in. Referee Forge doesn't implement an agent itself; it drives these mature tools, which bring the real work: reading and editing a whole LaTeX project, running and debugging analysis scripts, managing long contexts, retrying, permissions. That is what makes the reviews and revisions good.
+- *API mode is a fallback* for models without a matching CLI. Its built-in tool loop is deliberately minimal (read/write files and run Python), so expect shallower checks and rougher revisions than with an agent CLI. If you want a particular model, prefer a CLI that supports it — e.g. pi works with DeepSeek, OpenRouter, Ollama and many more.
 - **Python 3** with the usual scientific packages (numpy, pandas, scipy, …) if you want the agents to check your data.
 - Optional: `bubblewrap` (`bwrap`) for pi and for sandboxing Python in API mode; `latexdiff` for LaTeX diffs; `git` for text diffs.
 
@@ -137,4 +144,4 @@ AI referees are useful but not authoritative. They can miss things, be confident
 
 ## Status
 
-Early but working (v0.1). Linux only for now; GPUI also runs on macOS and Windows, but those builds haven't been tried. Issues and pull requests are welcome — adapters for more agent CLIs especially.
+Early but working (v0.3). Linux is the main platform; Windows is a preview (see above); macOS builds haven't been tried. Issues and pull requests are welcome — adapters for more agent CLIs especially.

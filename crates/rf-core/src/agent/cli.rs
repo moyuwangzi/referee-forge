@@ -6,7 +6,6 @@ use super::{AgentEvent, AgentOutcome, AgentTask, CancelToken, EventKind, Sink};
 use crate::config::{AgentKind, AgentSpec, Permission};
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -34,7 +33,16 @@ pub fn run(
             prefix.extend(args);
             (bwrap, prefix)
         }
-        None => (bin_path.clone(), args),
+        None => match npm_shim_target(&bin_path) {
+            // Windows npm wrapper (`claude.cmd`): run `node script.js` directly,
+            // since long multi-line arguments don't survive a batch file.
+            Some((node, script)) => {
+                let mut a = vec![script.display().to_string()];
+                a.extend(args);
+                (node, a)
+            }
+            None => (bin_path.clone(), args),
+        },
     };
 
     let mut cmd = Command::new(&program);
@@ -43,9 +51,10 @@ pub fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // Own process group so cancelling also stops Python scripts the agent started.
-        .process_group(0)
         .env("PAPER_RF_ROLE", format!("{:?}", task.role).to_lowercase());
+
+    // Own process group so cancelling also stops Python scripts the agent started.
+    crate::platform::detach_group(&mut cmd);
 
     let mut parser: Box<dyn LineParser> = match spec.kind {
         AgentKind::ClaudeCode => Box::new(ClaudeParser::default()),
@@ -173,8 +182,8 @@ fn sandbox_prefix(
     if spec.kind != AgentKind::Pi || spec.permission == Permission::FullAuto {
         return Ok(None);
     }
-    let bwrap = crate::util::which("bwrap").ok_or_else(|| {
-        anyhow!("{}", msg("pi 需要 bubblewrap（bwrap）沙箱：请安装 bubblewrap，或在权限中勾选「完全自动」", &[]))
+    let bwrap = crate::platform::bwrap().ok_or_else(|| {
+        anyhow!("{}", pi_sandbox_missing())
     })?;
     let p = |x: &std::path::Path| x.display().to_string();
     let s = |x: &str| x.to_string();
@@ -198,26 +207,77 @@ fn sandbox_prefix(
     Ok(Some((bwrap, a)))
 }
 
+/// For an npm-generated Windows wrapper (`*.cmd` / `*.bat`), the Node.js
+/// interpreter and the script it runs. `None` for anything else.
+fn npm_shim_target(bin: &std::path::Path) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    let ext = bin.extension()?.to_string_lossy().to_ascii_lowercase();
+    if ext != "cmd" && ext != "bat" {
+        return None;
+    }
+    let text = std::fs::read_to_string(bin).ok()?;
+    let rel = shim_script(&text)?;
+    let dir = bin.parent()?;
+    let script = dir.join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR));
+    if !script.is_file() {
+        return None;
+    }
+    let node = Some(dir.join("node.exe"))
+        .filter(|p| p.is_file())
+        .or_else(|| crate::util::which("node"))?;
+    Some((node, script))
+}
+
+/// The script path in an npm cmd-shim: `"%dp0%\node_modules\pkg\cli.js" %*`
+/// (older shims use `%~dp0`).
+fn shim_script(text: &str) -> Option<String> {
+    for marker in ["%dp0%\\", "%~dp0\\"] {
+        for (i, _) in text.match_indices(marker) {
+            let rest = &text[i + marker.len()..];
+            let end = rest.find('"')?;
+            let path = &rest[..end];
+            if path.ends_with(".js") || path.ends_with(".mjs") || path.ends_with(".cjs") {
+                return Some(path.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod shim_tests {
+    #[test]
+    fn finds_script_in_npm_cmd_shim() {
+        let shim = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+        assert_eq!(
+            super::shim_script(shim).as_deref(),
+            Some("node_modules\\@anthropic-ai\\claude-code\\cli.js")
+        );
+        assert_eq!(super::shim_script("@echo off\r\nreal.exe %*"), None);
+    }
+}
+
+/// Why pi can't run sandboxed here.
+fn pi_sandbox_missing() -> String {
+    if cfg!(target_os = "linux") {
+        msg("pi 需要 bubblewrap（bwrap）沙箱：请安装 bubblewrap，或在权限中勾选「完全自动」", &[])
+    } else {
+        msg("pi 的沙箱只支持 Linux：在这个系统上请在权限中勾选「完全自动」", &[])
+    }
+}
+
 /// Problems that would stop `spec` from starting, found before a session runs.
 pub fn check(spec: &AgentSpec) -> Result<()> {
     if spec.kind == AgentKind::Pi
         && spec.permission == Permission::AllowList
-        && crate::util::which("bwrap").is_none()
+        && crate::platform::bwrap().is_none()
     {
-        bail!("{}", msg("pi 需要 bubblewrap（bwrap）沙箱：请安装 bubblewrap，或在权限中勾选「完全自动」", &[]));
+        bail!("{}", pi_sandbox_missing());
     }
     Ok(())
 }
 
 fn kill_group(pid: u32) {
-    let _ = Command::new("kill")
-        .args(["-TERM", &format!("-{pid}")])
-        .status();
-    std::thread::sleep(Duration::from_millis(500));
-    let _ = Command::new("kill")
-        .args(["-KILL", &format!("-{pid}")])
-        .stderr(Stdio::null())
-        .status();
+    crate::platform::kill_tree(pid);
 }
 
 /// System prompt and task merged, for CLIs without a system-prompt flag.

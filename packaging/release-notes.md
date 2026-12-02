@@ -2,22 +2,15 @@
 
 ### Downloads
 
-- `Referee_Forge-*-x86_64.AppImage` — the desktop app (and the CLI via `--cli`). `chmod +x` and run. x86-64 Linux, glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch…).
-- `referee-forge-*-x86_64-linux.tar.gz` — the two plain binaries.
+- **Linux:** `Referee_Forge-*-x86_64.AppImage` — `chmod +x` and run (glibc ≥ 2.35: Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch…). Plain binaries: `referee-forge-*-x86_64-linux.tar.gz`.
+- **Windows (preview):** `Referee_Forge-*-x86_64-windows.zip` — unzip and run `referee-forge.exe`. Built and unit-tested on Windows, not yet tried much on real desktops: please report problems. SmartScreen may warn (unsigned): *More info* → *Run anyway*.
 - `SHA256SUMS`
 
-You also need at least one agent: Claude Code, Codex, Antigravity (agy) or pi installed and logged in — or an LLM API key (DeepSeek, Anthropic, OpenAI, Gemini, OpenRouter, Ollama, …).
+Recommended: install at least one agent CLI — Claude Code, Codex, Antigravity (agy) or pi — and log in. API mode is a minimal fallback.
 
-### New in 0.2.0
+### New in 0.3.0
 
-- **Final comparison** in the Decision tab: a compiled `latexdiff` PDF for LaTeX papers; for Markdown/text a rendered page with changed words, table rows and formulas marked (MathJax) and figures shown
-- **Apply to paper folder**: write the final version back in one click; replaced files are kept as `name.ext.bak`, and files you edited during the debate are flagged
-- Per-step **token usage and cost** next to the duration
-- Always-visible, draggable **scrollbars**
-- **Settings** page (language, database location; moving the database copies existing sessions and asks before deleting the old folder)
-- CLI: `compare` and `apply` commands
-
-### Fixes
-
-- Steps always showed **0m 0s** and the time the session was opened — durations and start times are now correct
-- **Ubuntu/GNOME:** agents showed as "not installed" when the app was started from a desktop launcher; the window had no title bar and couldn't be moved or closed (thanks @KitfungChan, #1)
+- **Windows preview build** (portable zip)
+- Windows support in the engine: agent process trees are stopped with `taskkill`; npm-installed agents (`claude.cmd`, `codex.cmd`, …) are run through Node directly so long prompts survive; data folder copied where symlinks aren't allowed; read-only data can be deleted
+- README: local agent CLIs recommended over API mode
+- Session-list refresh button uses a circular-arrow icon (0.2.1)

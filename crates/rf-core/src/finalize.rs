@@ -63,7 +63,7 @@ fn latex_comparison(v0: &Path, vn: &Path, main: &str, out: &Path) -> Result<Path
     }
     // Compile inside a copy of the final project so figures and .bib resolve.
     if out.exists() {
-        fs::remove_dir_all(out)?;
+        crate::util::remove_dir_force(out)?;
     }
     crate::util::copy_tree(vn, out)?;
     let stem = main.trim_end_matches(".tex");
@@ -165,10 +165,15 @@ code,pre{{background:#f5f5f5}} pre{{padding:.6rem;overflow-x:auto}} img{{max-wid
 
 /// `file://` URL of a directory, with a trailing slash (for `<base href>`).
 pub fn file_url(dir: &Path) -> String {
+    // Windows: C:\\a\\b → /C:/a/b
+    let mut path = dir.to_string_lossy().replace('\\', "/");
+    if !path.starts_with('/') {
+        path.insert(0, '/');
+    }
     let mut url = String::from("file://");
-    for b in dir.to_string_lossy().bytes() {
+    for b in path.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => url.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => url.push(b as char),
             _ => url.push_str(&format!("%{b:02X}")),
         }
     }
@@ -557,6 +562,7 @@ mod tests {
         let m = mark_changes("# Old\n- x\n", "# Old\n- x\n- new item\n", true);
         assert!(m.contains("- <ins>new item</ins>"), "{m}");
         assert_eq!(file_url(Path::new("/a b/v1")), "file:///a%20b/v1/");
+        assert_eq!(file_url(Path::new("C:\\Users\\x y\\v1")), "file:///C:/Users/x%20y/v1/");
     }
 
     #[test]
@@ -597,7 +603,7 @@ mod tests {
         assert!(orig.join("analysis/check.py").is_file());
         // Applying again: nothing left to change.
         assert!(plan_apply(&sess, &meta).unwrap().changes.is_empty());
-        fs::remove_dir_all(&base).unwrap();
+        crate::util::remove_dir_force(&base).unwrap();
     }
 }
 
@@ -622,6 +628,6 @@ mod latex_tests {
         assert!(pdf.ends_with("main-diff.pdf") && pdf.is_file());
         let tex = fs::read_to_string(out.join("main-diff.tex")).unwrap();
         assert!(tex.contains("\\DIFdel") && tex.contains("\\DIFadd"));
-        fs::remove_dir_all(&base).unwrap();
+        crate::util::remove_dir_force(&base).unwrap();
     }
 }

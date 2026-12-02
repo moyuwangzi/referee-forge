@@ -323,7 +323,7 @@ pub fn remove_migrated(old: &Path, names: &[String]) -> Result<bool> {
     for name in names {
         let p = old.join(name);
         if p.join("session.json").is_file() {
-            fs::remove_dir_all(&p).with_context(|| format!("remove {}", p.display()))?;
+            util::remove_dir_force(&p).with_context(|| format!("remove {}", p.display()))?;
         }
     }
     let empty = fs::read_dir(old).map(|mut d| d.next().is_none()).unwrap_or(false);
@@ -341,7 +341,7 @@ fn copy_dir_all(from: &Path, to: &Path) -> Result<()> {
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
         let ty = entry.file_type()?;
         if ty.is_symlink() {
-            std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
+            crate::platform::copy_symlink(&src, &dst)?;
         } else if ty.is_dir() {
             copy_dir_all(&src, &dst)?;
         } else {
@@ -376,6 +376,6 @@ mod migrate_tests {
         // "not-a-session" stays, so the old folder is kept.
         assert!(!remove_migrated(&old, &m.copied).unwrap());
         assert!(!old.join("a").exists() && old.join("not-a-session").exists());
-        fs::remove_dir_all(&base).unwrap();
+        util::remove_dir_force(&base).unwrap();
     }
 }

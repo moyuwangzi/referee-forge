@@ -416,12 +416,12 @@ impl Engine {
         if workdir.exists() {
             // A previous attempt was interrupted: start this step over cleanly.
             make_writable(workdir);
-            fs::remove_dir_all(workdir)?;
+            util::remove_dir_force(workdir)?;
         }
         fs::create_dir_all(workdir.join("analysis"))?;
         util::copy_tree(&self.session.version_dir(version), &workdir.join("paper"))?;
         if self.meta.has_data {
-            std::os::unix::fs::symlink(self.session.data_dir(), workdir.join("data"))?;
+            crate::platform::link_dir(&self.session.data_dir(), &workdir.join("data"))?;
         }
         Ok(())
     }
@@ -579,7 +579,7 @@ impl Engine {
         let new_v = round;
         let vdir = self.session.version_dir(new_v);
         if vdir.exists() {
-            fs::remove_dir_all(&vdir)?;
+            util::remove_dir_force(&vdir)?;
         }
         util::copy_tree(&wd.join("paper"), &vdir)?;
         copy_if_exists(&wd.join("response.md"), &rdir.join("response.md"));
@@ -640,7 +640,7 @@ impl Engine {
         let wd = self.session.workdir(round, Role::Editor);
         if wd.exists() {
             make_writable(&wd);
-            fs::remove_dir_all(&wd)?;
+            util::remove_dir_force(&wd)?;
         }
         fs::create_dir_all(&wd)?;
         util::copy_tree(&self.session.version_dir(self.meta.latest_version), &wd.join("paper"))?;
@@ -837,7 +837,7 @@ fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn make_writable(dir: &Path) {
-    let _ = Proc::new("chmod").args(["-R", "u+w"]).arg(dir).status();
+    util::make_writable(dir);
 }
 
 /// Check the session can run on this machine before starting.

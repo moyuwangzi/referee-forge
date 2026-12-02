@@ -93,5 +93,5 @@ pub fn card(cx: &App) -> Div {
 }
 
 pub fn open_path(p: &std::path::Path) {
-    let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+    rf_core::platform::open_path(p);
 }

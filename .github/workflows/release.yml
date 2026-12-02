@@ -41,12 +41,58 @@ jobs:
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           tar -C target/release -czf "dist/referee-forge-${VERSION}-x86_64-linux.tar.gz" \
             referee-forge referee-forge-cli
-          (cd dist && sha256sum * > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
-          name: referee-forge-linux
+          name: linux
           path: dist/*
+
+  windows:
+    # Preview: built and unit-tested on Windows, not tried on a desktop yet.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build
+        run: cargo build --release -p rf-app -p rf-cli
+
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $name = "Referee_Forge-$version-x86_64-windows"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item target/release/referee-forge.exe, target/release/referee-forge-cli.exe "dist/$name/"
+          Copy-Item packaging/windows-readme.txt "dist/$name/README.txt"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
+          Remove-Item -Recurse "dist/$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+
+  publish:
+    needs: [appimage, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && ls -la
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')

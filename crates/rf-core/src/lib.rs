@@ -8,6 +8,7 @@ pub mod engine;
 pub mod finalize;
 pub mod prompts;
 pub mod review;
+pub mod platform;
 pub mod session;
 pub mod text;
 pub mod util;

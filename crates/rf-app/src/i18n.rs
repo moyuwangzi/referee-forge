@@ -482,6 +482,7 @@ const ENTRIES: &[(&str, [&str; 4])] = &[
     ("找不到原稿所在目录 {}", ["Paper folder not found: {}", "No se encuentra la carpeta del artículo: {}", "Dossier de l'article introuvable : {}", "Папка статьи не найдена: {}"]),
     ("数据库：{}", ["Database: {}", "Base de datos: {}", "Base de données : {}", "База данных: {}"]),
     ("刷新会话列表", ["Refresh session list", "Actualizar lista de sesiones", "Actualiser la liste des sessions", "Обновить список сессий"]),
+    ("pi 的沙箱只支持 Linux：在这个系统上请在权限中勾选「完全自动」", ["pi's sandbox only exists on Linux: on this system, tick “Fully automatic” under Permissions", "El sandbox de pi solo existe en Linux: en este sistema marca «Totalmente automático» en Permisos", "Le bac à sable de pi n'existe que sous Linux : sur ce système, cochez « Entièrement automatique » dans Autorisations", "Песочница pi есть только в Linux: в этой системе включите «Полностью автоматически» в разделе «Разрешения»"]),
 ];
 
 #[cfg(test)]

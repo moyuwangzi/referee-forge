@@ -49,7 +49,7 @@
   | Gemini CLI、GitHub Copilot CLI、Cursor CLI、OpenCode、Qwen Code、Kimi CLI、Amp、Droid、Goose、Crush | 会列出并检测是否已安装，暂未适配 |
 
   模型和推理强度都从下拉框里选，选项由各个 CLI 自己提供。
-- **也可以接任意 LLM API。** 内置一套工具循环（读写文件、运行 Python），支持 OpenAI 兼容接口和 Anthropic API。预置了 DeepSeek、Anthropic、OpenAI、Gemini、xAI、OpenRouter、Moonshot（Kimi）、通义千问（百炼）、智谱 GLM、豆包（火山方舟）、硅基流动和 Ollama。点「获取模型」即可列出该接口提供的模型。Key 从环境变量读取，不会被保存。
+- **也可以接任意 LLM API（备用方案）。** 内置一套最简工具循环（读写文件、运行 Python），支持 OpenAI 兼容接口和 Anthropic API。预置了 DeepSeek、Anthropic、OpenAI、Gemini、xAI、OpenRouter、Moonshot（Kimi）、通义千问（百炼）、智谱 GLM、豆包（火山方舟）、硅基流动和 Ollama。点「获取模型」即可列出该接口提供的模型。Key 从环境变量读取，不会被保存。
 - **两边可以用不同的 agent。** 审稿人和作者可以是不同的 agent 或模型，比如 Claude Code 审稿、Codex 改稿。
 - **人可以随时介入。** 每轮之间可以暂停，看过问题和改动后，以真正作者的身份给任一方下指示。
 - **问题追踪**贯穿各轮。每次修订都有**彩色 diff** 和 `latexdiff`，还有**评分变化**，每一步都显示**耗时、token 用量和费用**。
@@ -67,7 +67,7 @@
 
 ## 安装
 
-### AppImage（推荐）
+### Linux：AppImage（推荐）
 
 从[最新版本](https://github.com/moyuwangzi/referee-forge/releases/latest)下载 `Referee_Forge-<版本>-x86_64.AppImage`，然后运行：
 
@@ -80,9 +80,16 @@ chmod +x Referee_Forge-*-x86_64.AppImage
 
 如果系统没有 FUSE，运行时加上 `--appimage-extract-and-run`。
 
+### Windows（预览版）
+
+从[最新版本](https://github.com/moyuwangzi/referee-forge/releases/latest)下载 `Referee_Forge-<版本>-x86_64-windows.zip`，解压到任意位置，双击 `referee-forge.exe` 即可，不需要安装。压缩包里还有命令行版 `referee-forge-cli.exe`。
+
+Windows 版目前是**预览版**：每次都会在 Windows 上自动编译并跑单元测试，但还没有在真实的 Windows 桌面上充分试用过，遇到问题欢迎[提 issue](https://github.com/moyuwangzi/referee-forge/issues)。程序没有代码签名，第一次运行时 SmartScreen 可能会弹「已保护你的电脑」，点「更多信息 → 仍要运行」即可。bwrap 沙箱（pi 和 API 模式下的 Python 用）只有 Linux 有。
+
 ### 还需要
 
-- **至少一个 agent**：上面任一已支持的 CLI，安装好并已登录；或者在环境变量里配好某个 API key。
+- **至少一个 agent CLI（推荐）**：安装上面任一已支持的命令行 agent（Claude Code、Codex、Antigravity 或 pi）并登录。Referee Forge 本身不实现 agent，而是调用这些成熟的工具；真正干活的是它们：读写整个 LaTeX 项目、运行和调试分析脚本、管理长上下文、出错重试、权限控制。审稿和改稿的质量主要来自这里。
+- *API 模式只是备用方案*，用于没有对应 CLI 的模型。它内置的工具循环刻意做得很简单（只能读写文件和运行 Python），核查和改稿的深度会明显不如 agent CLI。想用某个特定模型时，优先选支持它的 CLI，比如 pi 可以接 DeepSeek、OpenRouter、Ollama 等很多服务商。
 - **Python 3** 和常用科学计算包（numpy、pandas、scipy 等），如果希望 agent 核对你的数据。
 - 可选：`bubblewrap`（`bwrap`），pi 和 API 模式下的 Python 沙箱要用；`latexdiff`，生成 LaTeX 差异；`git`，生成文本差异。
 
@@ -141,4 +148,4 @@ AI 审稿人有用，但不是权威。它可能漏掉问题，可能自信地�
 
 ## 状态
 
-早期版本，但已经可用（v0.1）。目前只支持 Linux。GPUI 也支持 macOS 和 Windows，但还没有试过在这两个平台上编译。欢迎提 issue 和 PR，尤其是适配更多的 agent CLI。
+早期版本，但已经可用（v0.3）。Linux 是主要平台；Windows 为预览版（见上文）；macOS 还没有试过编译。欢迎提 issue 和 PR，尤其是适配更多的 agent CLI。
